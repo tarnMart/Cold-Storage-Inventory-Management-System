@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  Alert, App, Button, Card, Checkbox, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Table, Tabs, Tag, Tooltip,
+  Alert, App, Button, Card, Checkbox, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Table, Tabs, Tag, Tooltip, Typography,
 } from 'antd';
 import { AppstoreAddOutlined, EditOutlined, LockOutlined, PlusOutlined, SearchOutlined, UnlockOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -34,7 +34,7 @@ function RoomsTab({ canEdit }: { canEdit: boolean }) {
     const v = await form.validateFields().catch(() => null);
     if (!v) return;
     try {
-      await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, min_temp_c: str(v.min_temp_c), max_temp_c: str(v.max_temp_c), volume_m3: str(v.volume_m3), cost_weight_factor: str(v.cost_weight_factor), status: v.enabled ? 1 : 2 });
+      await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, min_temp_c: str(v.min_temp_c), max_temp_c: str(v.max_temp_c), volume_m3: str(v.volume_m3), cost_weight_factor: str(v.cost_weight_factor), alarm_tolerance_c: str(v.alarm_tolerance_c), status: v.enabled ? 1 : 2 });
       ed.close();
     } catch { /* 错误已由 useSave 提示 */ }
   };
@@ -46,11 +46,12 @@ function RoomsTab({ canEdit }: { canEdit: boolean }) {
         { title: '温区', dataIndex: 'temp_zone', render: zoneTag }, { title: '设定温度', render: (_, r) => `${r.min_temp_c} ~ ${r.max_temp_c} ℃` },
         { title: '容积 m³', dataIndex: 'volume_m3', align: 'right' }, { title: '托位上限', dataIndex: 'max_pallets', align: 'right' },
         { title: <Tooltip title="电费一级分摊权重：-25℃≈1.5，-18℃≈1.2，0~4℃≈0.7">能耗权重</Tooltip>, dataIndex: 'cost_weight_factor', align: 'right' },
+        { title: <Tooltip title="超出设定区间 + 容差且持续该时长才告警；门持续打开超时告警">温控告警</Tooltip>, render: (_, r) => <span style={{ fontSize: 12 }}>±{r.alarm_tolerance_c}℃ · {r.alarm_sustain_min} 分 · 门 {r.door_alarm_min} 分</span> },
         { title: '状态', dataIndex: 'status', render: statusTag },
         ...(canEdit ? [{ title: '', width: 60, render: (_: unknown, r: Room) => <Button size="small" type="link" icon={<EditOutlined />} onClick={() => { form.setFieldsValue({ ...r, enabled: r.status !== 2 }); ed.open(r); }} /> }] : []),
       ]} />
       <Modal title={ed.editing?.id ? '编辑冷间' : '新增冷间'} open={!!ed.editing} onCancel={ed.close} onOk={submit} confirmLoading={save.isPending} destroyOnClose width={560}>
-        <Form form={form} layout="vertical" initialValues={{ temp_zone: 'FROZEN', min_temp_c: -20, max_temp_c: -16, cost_weight_factor: 1.2, max_pallets: 100, enabled: true }}>
+        <Form form={form} layout="vertical" initialValues={{ temp_zone: 'FROZEN', min_temp_c: -20, max_temp_c: -16, cost_weight_factor: 1.2, max_pallets: 100, enabled: true, alarm_tolerance_c: 1, alarm_sustain_min: 15, door_alarm_min: 10 }}>
           <Row gutter={12}>
             <Col span={12}><Form.Item name="room_code" label="冷间编码" rules={[{ required: true }]}><Input placeholder="CR-F02" /></Form.Item></Col>
             <Col span={12}><Form.Item name="room_name" label="冷间名称" rules={[{ required: true }]}><Input placeholder="2号冷冻间" /></Form.Item></Col>
@@ -60,7 +61,71 @@ function RoomsTab({ canEdit }: { canEdit: boolean }) {
             <Col span={8}><Form.Item name="volume_m3" label="有效容积 m³" rules={[{ required: true }]}><InputNumber min={1} style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={8}><Form.Item name="max_pallets" label="托位上限"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={8}><Form.Item name="cost_weight_factor" label="能耗权重" rules={[{ required: true }]}><InputNumber min={0.1} step={0.1} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="alarm_tolerance_c" label="告警容差 ℃" tooltip="超出设定区间多少度开始计时"><InputNumber min={0} max={10} step={0.5} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="alarm_sustain_min" label="持续分钟" tooltip="持续超限达到该时长才告警，过滤开门瞬时温升"><InputNumber min={1} max={240} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="door_alarm_min" label="开门告警分钟"><InputNumber min={1} max={240} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={8}><Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item></Col>
+          </Row>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+// ---------------- IoT 设备 ----------------
+interface Device { id: number; device_code: string; device_name: string; device_type: string; room_id: number | null; room_name: string | null; status: number;
+  last_seen_at: string | null; offline_after_min: number; online: boolean | null; created_at: string }
+
+function DevicesTab() {
+  const { modal } = App.useApp();
+  const { data, isLoading } = useQuery({ queryKey: ['devices'], queryFn: () => api.get<List<Device>>('/api/v1/master/devices'), select: (d) => d.items, refetchInterval: 30_000 });
+  const rooms = useQuery({ queryKey: ['rooms'], queryFn: () => api.get<List<Room>>('/api/v1/master/rooms'), select: (d) => d.items.filter((r) => r.temp_zone !== 'STAGING') });
+  const [open, setOpen] = useState(false);
+  const [form] = Form.useForm();
+  const create = useSave<object, { id: number; token: string }>('/api/v1/master/devices', ['devices', 'iot-rooms'], '设备已登记');
+  const rotate = useSave<object, { id: number; token: string }>('/api/v1/master/devices/rotate-token', ['devices'], '令牌已重置');
+  // 明文令牌只显示这一次：服务端只存 SHA-256
+  const showToken = (code: string, token: string) => modal.success({
+    title: `${code} 设备令牌`, width: 520,
+    content: <div><Alert type="warning" showIcon style={{ margin: '8px 0' }} message="令牌只显示这一次，请立即配置到采集端（请求头 X-Device-Token）。丢失后只能重置。" />
+      <Typography.Paragraph copyable={{ text: token }} className="mono" style={{ background: '#f8fafc', padding: 8, borderRadius: 6, wordBreak: 'break-all' }}>{token}</Typography.Paragraph></div>,
+  });
+  const submit = async () => {
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
+    try {
+      const r = await create.mutateAsync({ ...v, room_id: v.room_id ?? null, offline_after_min: v.offline_after_min ?? 0 });
+      setOpen(false);
+      showToken(v.device_code, r.token);
+    } catch { /* 错误已由 useSave 提示 */ }
+  };
+  const type = Form.useWatch('device_type', form);
+  return (
+    <>
+      <Space style={{ marginBottom: 10 }}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setOpen(true); }}>登记设备</Button>
+        <span style={{ color: '#94a3b8', fontSize: 12 }}>采集端（iot-collector）用设备令牌调用 POST /api/v1/iot/ingest 上报；温湿度探头 5 分钟、电表 15 分钟一条为宜</span>
+      </Space>
+      <Table<Device> size="small" rowKey="id" loading={isLoading} dataSource={data} pagination={false} columns={[
+        { title: '编码', dataIndex: 'device_code', render: (v) => <span className="mono">{v}</span> }, { title: '名称', dataIndex: 'device_name' },
+        { title: '类型', dataIndex: 'device_type', render: (v) => (v === 'METER' ? <Tag color="gold">智能电表</Tag> : <Tag color="cyan">温湿度门磁</Tag>) },
+        { title: '冷间', dataIndex: 'room_name', render: (v, d) => v ?? (d.device_type === 'METER' ? '制冷主机总表' : '-') },
+        { title: '状态', render: (_, d) => (d.status !== 1 ? <Tag>停用</Tag> : d.online ? <Tag color="green">在线</Tag> : <Tag color="red">{d.last_seen_at ? '离线' : '未上报'}</Tag>) },
+        { title: '最新读数', dataIndex: 'last_seen_at', render: (v) => (v ? new Date(v).toLocaleString('zh-CN', { hour12: false }) : '-') },
+        { title: '离线判定', dataIndex: 'offline_after_min', render: (v) => `${v} 分钟` },
+        { title: '', width: 100, render: (_, d) => <Button size="small" type="link" onClick={() => modal.confirm({ title: `重置 ${d.device_code} 的令牌？`, content: '旧令牌立即失效，采集端需更新配置后才能继续上报。',
+          onOk: async () => { const r = await rotate.mutateAsync({ id: d.id }); showToken(d.device_code, r.token); } })}>重置令牌</Button> },
+      ]} />
+      <Modal title="登记 IoT 设备" open={open} onCancel={() => setOpen(false)} onOk={submit} confirmLoading={create.isPending} destroyOnClose>
+        <Form form={form} layout="vertical" initialValues={{ device_type: 'SENSOR' }}>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="device_code" label="设备编码" rules={[{ required: true }]}><Input placeholder="TH-F03" /></Form.Item></Col>
+            <Col span={12}><Form.Item name="device_name" label="设备名称" rules={[{ required: true }]}><Input placeholder="3号冷冻间探头" /></Form.Item></Col>
+            <Col span={12}><Form.Item name="device_type" label="类型" rules={[{ required: true }]}><Select options={[{ value: 'SENSOR', label: '温湿度门磁探头' }, { value: 'METER', label: '智能电表' }]} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="room_id" label="所在冷间" rules={type === 'SENSOR' ? [{ required: true, message: '探头必须绑定冷间' }] : []}
+              extra={type === 'METER' ? '不选 = 制冷主机总表（共用表按容积×权重分摊）' : undefined}>
+              <Select allowClear options={(rooms.data ?? []).map((r) => ({ value: r.id, label: r.room_name }))} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="offline_after_min" label="离线判定分钟" tooltip="超过该时长无新读数即开离线告警；不填按类型默认（探头 10、电表 35）"><InputNumber min={2} max={1440} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
           </Row>
         </Form>
       </Modal>
@@ -291,6 +356,7 @@ export function MasterDataPage() {
           { key: 'locs', label: '库位', children: <LocationsTab canEdit={boss} /> },
           { key: 'skus', label: '商品', children: <SkusTab canEdit={boss} /> },
           { key: 'owners', label: '货主与合同', children: <OwnersTab canEdit={boss || role === 'FINANCE'} /> },
+          ...(boss ? [{ key: 'devices', label: 'IoT 设备', children: <DevicesTab /> }] : []),
         ]} />
       </Card>
     </div>

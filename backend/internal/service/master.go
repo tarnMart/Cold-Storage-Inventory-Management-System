@@ -56,6 +56,10 @@ type RoomReq struct {
 	MaxPallets       int             `json:"max_pallets"`
 	CostWeightFactor decimal.Decimal `json:"cost_weight_factor"`
 	Status           int             `json:"status"`
+	// 温控告警参数：为空/0 取默认（容差 1℃、持续 15 分钟、开门 10 分钟）
+	AlarmToleranceC *decimal.Decimal `json:"alarm_tolerance_c"`
+	AlarmSustainMin int              `json:"alarm_sustain_min"`
+	DoorAlarmMin    int              `json:"door_alarm_min"`
 }
 
 func (s *MasterService) SaveRoom(ctx context.Context, r RoomReq) (map[string]any, error) {
@@ -74,10 +78,25 @@ func (s *MasterService) SaveRoom(ctx context.Context, r RoomReq) (map[string]any
 	if r.Status == 0 {
 		r.Status = 1
 	}
+	if r.AlarmToleranceC == nil {
+		one := decimal.NewFromInt(1)
+		r.AlarmToleranceC = &one
+	}
+	if r.AlarmSustainMin == 0 {
+		r.AlarmSustainMin = 15
+	}
+	if r.DoorAlarmMin == 0 {
+		r.DoorAlarmMin = 10
+	}
+	if r.AlarmToleranceC.IsNegative() || r.AlarmToleranceC.GreaterThan(decimal.NewFromInt(10)) || r.AlarmSustainMin < 1 || r.AlarmSustainMin > 240 || r.DoorAlarmMin < 1 || r.DoorAlarmMin > 240 {
+		return nil, biz("告警容差须为 0~10℃，持续时长与开门时长须为 1~240 分钟")
+	}
 	var err error
 	if r.ID == 0 {
-		err = s.DB.QueryRow(ctx, `INSERT INTO base_cold_room (room_code, room_name, temp_zone, min_temp_c, max_temp_c, volume_m3, max_pallets, cost_weight_factor, status)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, r.RoomCode, r.RoomName, r.TempZone, r.MinTempC, r.MaxTempC, r.VolumeM3, r.MaxPallets, r.CostWeightFactor, r.Status).Scan(&r.ID)
+		err = s.DB.QueryRow(ctx, `INSERT INTO base_cold_room (room_code, room_name, temp_zone, min_temp_c, max_temp_c, volume_m3, max_pallets, cost_weight_factor, status,
+			alarm_tolerance_c, alarm_sustain_min, door_alarm_min)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, r.RoomCode, r.RoomName, r.TempZone, r.MinTempC, r.MaxTempC, r.VolumeM3, r.MaxPallets, r.CostWeightFactor, r.Status,
+			r.AlarmToleranceC, r.AlarmSustainMin, r.DoorAlarmMin).Scan(&r.ID)
 	} else {
 		// 有在库货时禁止改温区，避免已上架货物温区失配
 		var stocked bool
@@ -89,7 +108,8 @@ func (s *MasterService) SaveRoom(ctx context.Context, r RoomReq) (map[string]any
 			return nil, biz("冷间内有在库货物，不能修改温区")
 		}
 		_, err = s.DB.Exec(ctx, `UPDATE base_cold_room SET room_code=$2, room_name=$3, temp_zone=$4, min_temp_c=$5, max_temp_c=$6, volume_m3=$7,
-			max_pallets=$8, cost_weight_factor=$9, status=$10 WHERE id=$1`, r.ID, r.RoomCode, r.RoomName, r.TempZone, r.MinTempC, r.MaxTempC, r.VolumeM3, r.MaxPallets, r.CostWeightFactor, r.Status)
+			max_pallets=$8, cost_weight_factor=$9, status=$10, alarm_tolerance_c=$11, alarm_sustain_min=$12, door_alarm_min=$13 WHERE id=$1`,
+			r.ID, r.RoomCode, r.RoomName, r.TempZone, r.MinTempC, r.MaxTempC, r.VolumeM3, r.MaxPallets, r.CostWeightFactor, r.Status, r.AlarmToleranceC, r.AlarmSustainMin, r.DoorAlarmMin)
 	}
 	if err != nil {
 		return nil, dbErr(err, "冷间")

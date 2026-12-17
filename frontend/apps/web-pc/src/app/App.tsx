@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { App as AntApp, Avatar, ConfigProvider, Dropdown, Layout, Menu, Space, type MenuProps } from 'antd';
+import { App as AntApp, Avatar, Badge, ConfigProvider, Dropdown, Layout, Menu, Space, Tooltip, type MenuProps } from 'antd';
 import {
   AuditOutlined, DashboardOutlined, DatabaseOutlined, ExportOutlined, ImportOutlined, LogoutOutlined,
-  AccountBookOutlined, FundOutlined, HeatMapOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
+  AccountBookOutlined, BellOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import zhCN from 'antd/locale/zh_CN';
 import 'dayjs/locale/zh-cn';
@@ -22,6 +22,8 @@ import { BalancePage } from '../features/inventory/BalancePage';
 import { HeatmapPage } from '../features/inventory/HeatmapPage';
 import { ScaleAuditPage } from '../features/analytics-bi/ScaleAuditPage';
 import { ProfitPage } from '../features/analytics-bi/ProfitPage';
+import { IoTPage } from '../features/iot/IoTPage';
+import { useActiveAlarms } from '../features/iot/api';
 import { MasterDataPage } from '../features/master-data/MasterDataPage';
 import { BillingPage } from '../features/billing/BillingPage';
 import { ROLES, UsersPage } from '../features/system/UsersPage';
@@ -35,7 +37,7 @@ const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, ret
 const ALL = ['BOSS', 'FINANCE', 'DOCK_CLERK', 'KEEPER'];
 const ACCESS: Record<string, string[]> = {
   '/dashboard': ALL, '/inbound': ['BOSS', 'DOCK_CLERK'], '/outbound': ['BOSS', 'DOCK_CLERK'], '/init': ['BOSS', 'DOCK_CLERK'],
-  '/inventory': ALL, '/heatmap': ALL, '/audit': ['BOSS', 'FINANCE'], '/profit': ['BOSS', 'FINANCE'], '/billing': ['BOSS', 'FINANCE'], '/master': ALL, '/users': ['BOSS'],
+  '/inventory': ALL, '/heatmap': ALL, '/iot': ALL, '/audit': ['BOSS', 'FINANCE'], '/profit': ['BOSS', 'FINANCE'], '/billing': ['BOSS', 'FINANCE'], '/master': ALL, '/users': ['BOSS'],
 };
 type MenuItem = { key?: string; icon?: React.ReactNode; label: string; type?: 'group'; children?: MenuItem[] };
 const filterMenu = (items: MenuItem[], role: string): MenuItem[] => items
@@ -52,6 +54,7 @@ const MENU: MenuItem[] = [
   { type: 'group' as const, label: '库存与风控', children: [
     { key: '/inventory', icon: <DatabaseOutlined />, label: '批次库存台账' },
     { key: '/heatmap', icon: <HeatMapOutlined />, label: '库位热力图' },
+    { key: '/iot', icon: <ThunderboltOutlined />, label: '温控与能耗' },
     { key: '/audit', icon: <AuditOutlined />, label: '改磅风控审计' },
   ] },
   { type: 'group' as const, label: '经营与财务', children: [
@@ -68,6 +71,21 @@ function Clock() {
   const [now, setNow] = useState(dayjs());
   useEffect(() => { const t = setInterval(() => setNow(dayjs()), 1000); return () => clearInterval(t); }, []);
   return <span className="mono clock">{now.format('MM-DD ddd HH:mm:ss')}</span>;
+}
+
+/** 顶栏告警铃：进行中告警红色脉冲，待确认数为角标 */
+function AlarmBell() {
+  const nav = useNavigate();
+  const { data } = useActiveAlarms();
+  const open = (data ?? []).filter((a) => !a.ended_at).length;
+  const pending = (data ?? []).filter((a) => !a.acked_at).length;
+  return (
+    <Tooltip title={open ? `${open} 条告警进行中` : pending ? `${pending} 条告警待确认` : '温控运行正常'}>
+      <Badge count={pending} size="small" offset={[-2, 2]}>
+        <span className={`alarm-bell${open ? ' ringing' : ''}`} onClick={() => nav('/iot')}><BellOutlined /></span>
+      </Badge>
+    </Tooltip>
+  );
 }
 
 function Shell() {
@@ -89,6 +107,7 @@ function Shell() {
         <Layout.Header className={`app-header${dark ? ' dark' : ''}`}>
           <Space size={14}><span className="park">演示冷库园区</span><Clock /></Space>
           <Space size={16}>
+            <AlarmBell />
             <ScaleStatusPill />
             <Dropdown menu={{ items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => { auth.clear(); nav('/login'); } }] }}>
               <Space style={{ cursor: 'pointer' }}>
@@ -106,6 +125,7 @@ function Shell() {
             <Route path="/init" element={<InboundWorkbench key="init" initMode />} />
             <Route path="/inventory" element={<BalancePage />} />
             <Route path="/heatmap" element={<HeatmapPage />} />
+            <Route path="/iot" element={<IoTPage />} />
             <Route path="/audit" element={<ScaleAuditPage />} />
             <Route path="/profit" element={<ProfitPage />} />
             <Route path="/master" element={<MasterDataPage />} />

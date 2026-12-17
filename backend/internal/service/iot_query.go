@@ -91,7 +91,7 @@ func (q *QueryService) IoTEnergy(c *gin.Context) (any, error) {
 	}
 	return q.rows(c, `WITH alloc AS (
 			SELECT snap_date, room_id, SUM(daily_elec_cost_alloc) AS amt, SUM(eod_weight_kg)/1000 AS ton
-			FROM dw_daily_batch_snapshot WHERE snap_date > CURRENT_DATE - $1::int GROUP BY 1, 2),
+			FROM dw_daily_batch_snapshot WHERE snap_date > CURRENT_DATE - $1::int - 1 AND snap_date < CURRENT_DATE GROUP BY 1, 2), -- 当天电量未结束，不计
 		shared AS (SELECT bill_date, kwh / NULLIF(amount, 0) AS kwh_per_yuan FROM fin_daily_electricity WHERE room_id=0)
 		SELECT a.snap_date::text AS day, a.room_id, c.room_name, c.temp_zone, ROUND(a.ton, 2)::text AS ton,
 			ROUND(COALESCE(o.kwh, a.amt * s.kwh_per_yuan), 1)::text AS kwh, ROUND(COALESCE(o.amount, a.amt), 2)::text AS amount,

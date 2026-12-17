@@ -4,7 +4,8 @@ export interface Sku { id: number; owner_id: number; sku_code: string; sku_name:
   std_unit_weight_kg: string; tare_weight_kg: string; weight_tolerance_pct: string; std_monthly_shrink_pct: string; shelf_life_days: number; warn_days_before_exp: number; status: number }
 export interface Location { id: number; room_id: number; loc_code: string; loc_type: string; aisle_no: string | null; rack_no: string | null; level_no: number; pick_priority: number;
   max_weight_kg: string; room_code: string; room_name: string; temp_zone: string; is_locked: boolean }
-export interface Room { id: number; room_code: string; room_name: string; temp_zone: string; min_temp_c: string; max_temp_c: string; volume_m3: string; max_pallets: number; cost_weight_factor: string; status: number }
+export interface Room { id: number; room_code: string; room_name: string; temp_zone: string; min_temp_c: string; max_temp_c: string; volume_m3: string; max_pallets: number; cost_weight_factor: string; status: number;
+  alarm_tolerance_c: string; alarm_sustain_min: number; door_alarm_min: number; meter_device_id: string | null }
 export interface InboundResp { batch_no: string; exp_date: string; lines: { lpn_code: string; net_kg: string; deviation_pct: string; out_of_tolerance: boolean }[] }
 export interface PickLine { allocation_id: number; sku_id: number; batch_no: string; loc_code: string; lpn_code: string; exp_date: string; qty: number; est_weight_kg: string }
 export interface AllocateResp { order_no: string; picks: PickLine[] }

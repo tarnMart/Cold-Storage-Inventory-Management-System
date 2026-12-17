@@ -143,7 +143,7 @@ func (q *QueryService) Overview(c *gin.Context) (any, error) {
 
 func (q *QueryService) Rooms(c *gin.Context) (any, error) {
 	return q.rows(c, `SELECT id, room_code, room_name, temp_zone, min_temp_c::text, max_temp_c::text, volume_m3::text, max_pallets,
-		cost_weight_factor::text, status FROM base_cold_room ORDER BY room_code`)
+		cost_weight_factor::text, status, alarm_tolerance_c::text, alarm_sustain_min, door_alarm_min, meter_device_id FROM base_cold_room ORDER BY room_code`)
 }
 
 func (q *QueryService) Users(c *gin.Context) (any, error) {

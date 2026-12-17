@@ -6,6 +6,7 @@ import { api, type List } from '../../api/client';
 import type { Room } from '../../api/types';
 import { PageHead } from '../../components/PageHead';
 import { ZONE_COLOR } from '../../theme';
+import { ALARM, LEVEL_COLOR, tempLevel, useIoTRooms } from '../iot/api';
 
 interface Cell {
   id: number; loc_code: string; loc_type: string; aisle_no: string | null; rack_no: string | null; level_no: number; x: number; y: number; is_locked: boolean;
@@ -33,6 +34,7 @@ export function HeatmapPage() {
   const room = rooms.data?.find((r) => r.id === rid);
   const cells = useQuery({ queryKey: ['heatmap', rid], enabled: !!rid, queryFn: () => api.get<List<Cell>>(`/api/v1/bi/room-heatmap/${rid}`), select: (d) => d.items, refetchInterval: 60_000 });
   const [mode, setMode] = useState<Mode>('occupy');
+  const live = useIoTRooms().data?.find((r) => r.id === rid);
   const [hover, setHover] = useState<{ c: Cell; x: number; y: number } | null>(null);
   const [picked, setPicked] = useState<Cell | null>(null);
 
@@ -81,7 +83,10 @@ export function HeatmapPage() {
             <div className="mono" style={{ fontSize: 22, fontWeight: 700, color: l === '临期托盘' && Number(v) > 0 ? '#dc2626' : '#0f172a' }}>{v}<span style={{ fontSize: 12, color: '#64748b', marginLeft: 4 }}>{u}</span></div></Card></Col>))}
       </Row>
       <Card size="small" title={room ? <Space>{room.room_name}<Tag color={ZONE_COLOR[room.temp_zone]}>{TEMP_ZONES[room.temp_zone as keyof typeof TEMP_ZONES]}</Tag>
-        <span style={{ color: '#94a3b8', fontSize: 12, fontWeight: 400 }}>设定 {room.min_temp_c} ~ {room.max_temp_c} ℃</span></Space> : '冷间'}
+        <span style={{ color: '#94a3b8', fontSize: 12, fontWeight: 400 }}>设定 {Number(room.min_temp_c)} ~ {Number(room.max_temp_c)} ℃</span>
+        {live?.temp_c != null && <span className="mono" style={{ fontWeight: 700, color: LEVEL_COLOR[tempLevel(live)] }}>实时 {Number(live.temp_c).toFixed(1)}℃{live.humidity_pct ? ` · ${Number(live.humidity_pct).toFixed(0)}%RH` : ''}</span>}
+        {live?.door_open && <Tag color="orange">门开</Tag>}
+        {live?.active_types && [...new Set(live.active_types.split(','))].map((t) => <Tag key={t} color={ALARM[t]?.color}>{ALARM[t]?.label}</Tag>)}</Space> : '冷间'}
         extra={<Space size={14}>{legend.map(([c, t]) => <Space size={4} key={t}><span style={{ width: 12, height: 12, borderRadius: 3, background: c, display: 'inline-block' }} /><span style={{ fontSize: 12 }}>{t}</span></Space>)}
           <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, background: '#eef2f7', display: 'inline-block', border: '1px solid #dbe2ec' }} /><span style={{ fontSize: 12 }}>空位</span></Space>
           <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, border: '2px solid #f59e0b', display: 'inline-block' }} /><span style={{ fontSize: 12 }}>拆零位</span></Space></Space>}>

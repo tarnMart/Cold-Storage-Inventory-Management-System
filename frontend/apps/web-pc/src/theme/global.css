@@ -106,3 +106,10 @@ body { background: #f4f7fb; -webkit-font-smoothing: antialiased; }
 .app-header.dark .scale-pill { background: rgba(148,163,184,.1); border-color: rgba(148,163,184,.2); color: #cbd5e1; }
 .app-header { line-height: normal; }
 .app-header .scale-pill { line-height: 20px; }
+
+/* 顶栏告警铃 */
+.alarm-bell { display: inline-flex; width: 30px; height: 30px; border-radius: 50%; align-items: center; justify-content: center; cursor: pointer; font-size: 16px; color: #64748b; transition: background .2s; }
+.alarm-bell:hover { background: rgba(100,116,139,.12); }
+.app-header.dark .alarm-bell { color: #94a3b8; }
+.alarm-bell.ringing { color: #fff; background: #dc2626; animation: bell-ring 1.2s ease-in-out infinite; }
+@keyframes bell-ring { 0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,.55); transform: rotate(0); } 10% { transform: rotate(-14deg); } 20% { transform: rotate(12deg); } 30% { transform: rotate(0); } 60% { box-shadow: 0 0 0 8px rgba(220,38,38,0); } }

@@ -1,6 +1,6 @@
 # 冷链智控 · 冷库进销存与智能分析管理系统（Cold-Chain WMS & BI）
 
-PC-First 冷库管理网站：件重双控、月台地磅直连、FEFO 出库、尾箱干耗自动平账、3PL 计费与电费穿透分摊。
+PC-First 冷库管理网站：件重双控、月台地磅直连、FEFO 出库、尾箱干耗自动平账、3PL 计费、温控告警与电表峰谷电费穿透分摊。
 依据《产品说明与技术开发总文档 v2.0.0》落地，当前成熟度：**Beta 候选（功能已具备试点条件，待一家真实冷库现场验证后正式进入 Beta）**。
 
 ## 成熟度与 Beta 准入
@@ -15,25 +15,28 @@ PC-First 冷库管理网站：件重双控、月台地磅直连、FEFO 出库、
 | 打印 | ✅ 本地打印桥 `cmd/print-bridge`（TSPL 托盘标，网口/USB，UTF-8→GBK，来源白名单）；拣货单、送货单、对账单浏览器打印模板 |
 | 账号权限 | ✅ 用户与角色管理（老板/财务/磅房文员/库管员），菜单按角色裁剪，接口按角色强制鉴权 |
 | V1.5 经营分析 | ✅ 自营批次真实净利（收入 − 采购 − 库租电费分摊 − 装卸费，在库按近 7 日成交价盯市）、干耗隐性折损与异常、压货保本 ≤15 天预警；冷间 2D 库位热力图（占用/库龄/效期/货主）；对账单分次收款、30 天账期逾期、未收款作废重出 |
+| V2.0 温控能耗 | ✅ 温湿度门磁 / 智能电表接入（设备令牌、批量幂等上报、迟到数据）；超温/低温（容差 + 持续时长 + 回差）、门未关、设备离线告警，温度告警须写处置说明，企业微信推送；电表累计读数 → 峰谷分时日电费（跨零点/断档不丢电量、换表识别）→ 两级分摊；开门温升冲击、单吨日制冷电耗；边缘采集端 `cmd/iot-collector`（落盘缓存、断网续传） |
 | 正式 Beta 前 | ⬜ 一家真实冷库试点：验证现场地磅仪表协议、条码机字库、网络环境 ⬜ 按试点反馈修正作业细节 |
-| 已知限制 | 针式打印机走浏览器打印（未直出 ESC/P 原始指令）；货主微信小程序、IoT 温控、PDA 属 V1.5/V2.0 |
+| 已知限制 | 针式打印机走浏览器打印（未直出 ESC/P 原始指令）；采集端现场驱动（Modbus-TCP / MQTT）未实现，目前只有模拟驱动；告警只推企业微信，短信未接；货主微信小程序、工业 PDA 未做 |
 
 ## 目录
 
 ```
 backend/                Go 1.26 + Gin + pgx/v5 + shopspring/decimal
   cmd/api-server        HTTP API（可用 STATIC_DIR 同端口托管前端）
-  cmd/worker            每日 00:05 日终快照 / 冷藏费计提 / 两级电费分摊（-date 可补跑）
+  cmd/worker            每分钟 IoT 离线巡检；每日 00:15 电表峰谷电费 → 日终快照 / 冷藏费计提 / 两级电费分摊（-date 可补跑）
   cmd/print-bridge      月台电脑本地静默打印桥（127.0.0.1:17890）
+  cmd/iot-collector     冷库边缘采集端：采样 → 每设备落盘队列 → 批量上报，断网续传
   cmd/simulator         全链路仿真 + 对账校验（独立仿真库）
+  internal/iotsim       冷间温湿度/功率物理模型（仿真与采集端模拟驱动共用）
   internal/domain       纯业务规则（零 IO，全部单测覆盖）
   internal/service      事务层：行锁 → 规则 → 改余额 → 写流水
   internal/middleware   JWT、角色、X-Idempotency-Key 幂等
-  migrations/           0001 文档 DDL；0002 补充表与防护；0003 对账单；0004 应收；seed/ 演示数据（勿用于生产）；down/ 回滚
+  migrations/           0001 文档 DDL；0002 补充表与防护；0003 对账单；0004 应收；0005 IoT；seed/ 演示数据（勿用于生产）；down/ 回滚
 frontend/               npm workspaces
   packages/shared-core  decimal.js 双单位计算、地磅帧解析、扫码枪识别（零 DOM，可复用到 PDA）
   apps/web-pc           React 19 + AntD 5 紧凑模式 + AG Grid 33 + TanStack Query 5 + Zustand 5
-deploy/docker-compose.yml  TimescaleDB(PG16) + Redis + api + worker + nginx 园区私有化部署
+deploy/docker-compose.yml  TimescaleDB(PG16) + Redis + api + worker + nginx 园区私有化部署（--profile iot 同机起采集端）
 ```
 
 ## 已实现（V1.0 P0）
@@ -52,6 +55,10 @@ deploy/docker-compose.yml  TimescaleDB(PG16) + Redis + api + worker + nginx 园�
 | 3PL 月结 | `POST /api/v1/billing/statement/{preview,issue}`、`GET /billing/statements` | 出账在事务内重算并固化 JSON 明细；同货主同账期唯一 |
 | 应收 | `POST /api/v1/billing/statement/{receive,void}`、`GET /billing/receipts` | 分次收款不可超收；已收款不可作废；作废后解绑装卸费可重新出账 |
 | 经营分析 | `GET /api/v1/bi/batch-profit`、`GET /bi/room-heatmap/:roomId`、`GET /bi/overview` | 批次净利与保本天数；库位热力图；驾驶舱 30 日趋势 |
+| 温控采集 | `POST /api/v1/iot/ingest`（请求头 `X-Device-Token`） | 单批 ≤2000 条；按冷间+时刻去重；不能晚于服务器 5 分钟或早于 30 天；早于已判定时刻的补传只入库不参与告警 |
+| 温控告警 | `GET /api/v1/iot/{rooms,series,alarms}`、`POST /iot/alarm/ack` · 温控与能耗、顶栏告警铃 | 超出设定区间 + 容差且持续 N 分钟才告警（起点回溯到首次超限），回到设定区间才恢复；门开超时；设备超过离线判定时长无新读数（探头 10、电表 35 分钟）；同冷间同类告警不重叠 |
+| 电表电费 | `worker` · `GET /api/v1/iot/{energy,tariff}` | 相邻读数电量按时间摊入每小时再乘峰谷电价；读数回退视为换表；手工电费单（MANUAL）优先不覆盖；独立表冷间直取，其余走总表按容积×权重分摊 |
+| IoT 设备 | `GET/POST /api/v1/master/devices`、`/devices/rotate-token` · 基础资料 | 仅老板；令牌只显示一次，库里只存 SHA-256 |
 | 用户 | `GET/POST /api/v1/sys/users` | 仅老板；不能停用自己；密码 ≥ 8 位 bcrypt |
 | 防护 | — | 全接口 JWT + 角色；过账接口强制幂等键（短锁 + 结果落库重放）；`inv_ledger` 数据库触发器禁止 UPDATE/DELETE；CHECK 零负库存 |
 | 外设 | `src/hardware/` | Web Serial 地磅（通用 ASCII / ST-US 标志 / XK3190 逆序帧，字符串精度）、键盘楔扫码枪(<30ms)、TSPL 托盘标打印桥（不可用时降级浏览器打印） |
@@ -63,7 +70,8 @@ deploy/docker-compose.yml  TimescaleDB(PG16) + Redis + api + worker + nginx 园�
 3. **保本天数公式**：分母为 0（无持有成本）时不可估算；已亏损返回 0 立即预警，不返回负数。
 4. **缺失的必要表**：出库单/预占明细（软锁落点）、用户、幂等结果、每日电费；均在 `0002` 补齐。
 5. **温区匹配**：文档只举例冻品进保鲜库；补充为"冻品可进更低温，保鲜品只能进保鲜"。
-6. **最低起租天数**：规则函数已实现（`domain.MinChargeTopUp`），但"在出清日补差还是月结补差"需业务确认，尚未接入月结。
+6. **最低起租天数**：按"批次出清所在月的账单里补差"接入月结（`domain.MinChargeTopUpFor`）；如合同约定在出清日单独补收，需改口径。
+7. **电表读数存储**：文档把电表读数放在 `iot_room_telemetry`（温度非空、按冷间），共用总表不属于任何冷间且没有温度，因此单独建 `iot_meter_reading`；`iot_room_telemetry.power_kwh_reading` 保留未用。
 
 ## 全链路仿真（上线前验证）
 
@@ -72,7 +80,9 @@ cd backend && go run ./cmd/simulator -db postgres://.../wms_sim -reset -days 75 
 ```
 
 在**专用仿真库**（`-reset` 会清空重建）里构建中型冷库：4 个冷间（冷冻×2、深冷、保鲜）约 500 个库位，自营 + 3 个 3PL 货主（零租 / 包托 / 包面积），12 个双单位商品，4 名人员。
-按业务时钟逐日经真实事务层跑：入库（含点数错误、中心温度超标授权、临期尾货、库满拒收）、FEFO 出库过磅（含按库龄的自然干耗、缺件、取消）、移库、周日盲盘、每日电费 + 日终快照、整月出账。
+按业务时钟逐日经真实事务层跑：入库（含点数错误、中心温度超标授权、临期尾货、库满拒收）、FEFO 出库过磅（含按库龄的自然干耗、缺件、取消）、移库、周日盲盘、整月出账与回款。
+温控能耗经真实采集服务入库：每冷间 5 分钟温湿度门磁、15 分钟电表读数（1号冷冻间、深冷间独立表，其余走总表），电费由电表峰谷计费生成后做日终快照；注入总表换表、深冷间探头离线 2 小时、2号冷冻间压缩机跳机 3.5 小时、保鲜间门未关 24 分钟等事件。
+`-collector-config` 可输出采集端配置（含设备令牌与末状态），让 `iot-collector` 的模拟驱动接着历史数据实时上报。
 同一种子结果完全可复现。结束时自动对账，任一项不为 0 则退出码非 0：
 
 | 校验 | 含义 |
@@ -80,11 +90,27 @@ cd backend && go run ./cmd/simulator -db postgres://.../wms_sim -reset -days 75 
 | 流水累计 ⇄ 托盘余额 / 流水链 | 每托件数、重量 = 全部流水之和；每笔 before+change=after |
 | 0 件必为 0 重 / 锁定 ⇄ 预占 | 尾箱干耗平账无残留；锁定量与未完成出库单一致 |
 | 批次初始量 ⇄ 入库流水 / 温区 / 一位一托 | 主数据与库存一致 |
-| 电费分摊 ⇄ 电费账单 / 快照 ⇄ 余额回推 | 两级分摊分毫不差；日终快照可由当前余额与后续流水回推 |
+| 快照 ⇄ 余额回推 | 日终快照可由当前余额与后续流水回推 |
 | 账单 = 分项之和 = 明细逐行之和；装卸费 ⇄ 绑定流水；已收 ⇄ 收款流水 | 月结账单与应收可审计 |
 | FEFO（单内） | 同一出库单内按到期日先后拣货（跨单的全局 FEFO 由 `domain` 单测覆盖） |
+| 电量 ⇄ 读数差 / 分摊 ⇄ 电表电费 | 各电表逐日电量之和 = 累计读数差（含换表）；批次电费分摊 = 有货冷间独立表 + 总表电费 |
+| 告警起点 / 无漏报 / 不重叠 | 每条温度告警起点后持续超限满设定时长；任何持续超限满时长的区段都有告警覆盖；同冷间同类告警时间不重叠 |
 
-最近一次（75 天，种子 42）：236 车入库 688.9 吨、289 单出库 475.9 吨，6 张 3PL 账单（含分次回款与逾期），15 项对账全部为 0；另用种子 7（120 天，库位占用 93%）、2026（90 天）复核通过。
+最近一次（75 天，种子 42）：238 车入库 683.4 吨、305 单出库 491.0 吨，6 张 3PL 账单（含分次回款与逾期），10.7 万条温控读数、16.1 万 kWh 电量，19 项对账全部为 0；另用种子 7（120 天）复核通过。
+
+## 温控采集端部署（冷库现场工控机）
+
+1. 老板在「基础资料 → IoT 设备」登记探头（绑定冷间）与电表（不选冷间 = 制冷主机总表），保存令牌（只显示一次）。
+2. 编写 `collector.json`，启动 `iot-collector -config collector.json -spool ./spool`：
+
+```json
+{ "server": "http://wms.local", "driver": "simulate", "interval_sec": 60,
+  "devices": [ { "code": "TH-F01", "token": "dev_…", "type": "SENSOR", "zone": "FROZEN", "setpoint_c": -18, "volume_m3": 1200, "weight_factor": 1.2, "meter": "EM-F01" },
+               { "code": "EM-F01", "token": "dev_…", "type": "METER", "start_kwh": 50000 } ] }
+```
+
+采样先写本地缓存（原子落盘），上报失败按 5 秒 → 5 分钟指数退避重试，恢复后自动补传；服务端 400/422 拒收的批次丢弃并记日志；单设备缓存上限 5 万条。
+目前 `driver` 只有 `simulate`；接入现场 PLC / 电表需按点表实现 `Source` 接口（Modbus-TCP 或 MQTT），缓存与上报逻辑不变。设置 `WECOM_WEBHOOK` 后 api 与 worker 会把告警与恢复推送到企业微信群。
 
 ## 月台打印桥部署（每台磅房电脑）
 
@@ -119,6 +145,7 @@ cd deploy && printf 'POSTGRES_PASSWORD=...\nJWT_SECRET=...至少32位...\n' > .e
 
 ## 待办（按文档路线图）
 
-- V1.0 剩余：库位批量生成器与主数据维护页、移库/合托、局部动态盲盘、波次拣货单打印模板、针式三联单 ESC/P、本地打印桥程序本身、sqlc 替换手写 SQL、OpenAPI 契约
-- V1.5：3PL 月结对账单（包仓/超仓/最低起租）、老板驾驶舱与单批真实净利（`domain.CalcBatchProfit`/`BreakEvenDays` 已就绪）、SVG 库位热力图、物化视图、货主小程序
-- V2.0：IoT 采集进程（Modbus/MQTT → TimescaleDB）、超温告警、工业 PDA
+- 试点：一家真实冷库验证地磅仪表协议、条码机字库、网络环境；采集端现场驱动（Modbus-TCP / MQTT 点表）
+- 打印：针式三联单 ESC/P 直出
+- 工程：sqlc 替换手写 SQL、OpenAPI 契约、BI 物化视图（数据量上来后）
+- 渠道：告警短信、货主微信小程序（库存与账单自助查询）、工业防冻 PDA（离线盲盘、激光连扫）
