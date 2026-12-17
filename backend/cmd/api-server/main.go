@@ -32,11 +32,19 @@ func main() {
 		log.Print("REDIS_ADDR 未设置：幂等短锁使用进程内实现（仅限单实例部署）")
 	}
 
+	var notifier service.Notifier
+	if u := os.Getenv("WECOM_WEBHOOK"); u != "" {
+		notifier = service.WeComNotifier{URL: u}
+	} else {
+		log.Print("WECOM_WEBHOOK 未设置：告警只在系统内展示，不推送企业微信")
+	}
+
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 	api := &handler.API{DB: db, Locker: locker, Secret: []byte(cfg.JWTSecret),
 		Inv: &service.InventoryService{DB: db}, Query: &service.QueryService{DB: db},
-		Master: &service.MasterService{DB: db}, Bill: &service.BillingService{DB: db}, Profit: &service.ProfitService{DB: db}}
+		Master: &service.MasterService{DB: db}, Bill: &service.BillingService{DB: db}, Profit: &service.ProfitService{DB: db},
+		IoT: &service.IoTService{DB: db, Notifier: notifier}}
 	api.Register(r)
 	if dir := os.Getenv("STATIC_DIR"); dir != "" {
 		// 单机部署：同端口托管前端构建产物，省去 Nginx

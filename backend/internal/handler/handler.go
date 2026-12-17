@@ -22,6 +22,7 @@ type API struct {
 	Master *service.MasterService
 	Bill   *service.BillingService
 	Profit *service.ProfitService
+	IoT    *service.IoTService
 }
 
 func fail(c *gin.Context, err error) {
@@ -55,6 +56,27 @@ func (a *API) Register(r *gin.Engine) {
 	r.GET("/healthz", func(c *gin.Context) { c.String(200, "ok") })
 	v1 := r.Group("/api/v1")
 	v1.POST("/auth/login", a.login)
+
+	// 边缘采集端：设备令牌鉴权（不走用户 JWT）
+	v1.POST("/iot/ingest", func(c *gin.Context) {
+		dev, err := a.IoT.AuthDevice(c.Request.Context(), c.GetHeader("X-Device-Token"))
+		if err != nil {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
+		var r service.IngestReq
+		if err := c.ShouldBindJSON(&r); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数错误: " + err.Error()})
+			return
+		}
+		resp, err := a.IoT.Ingest(c.Request.Context(), dev, r)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, resp)
+	})
 
 	authed := v1.Group("", mw.Auth(a.Secret))
 	staff := authed.Group("", mw.RequireRole("BOSS", "FINANCE", "DOCK_CLERK", "KEEPER"))
@@ -137,6 +159,26 @@ func (a *API) Register(r *gin.Engine) {
 	}))
 	bill.POST("/statement/issue", idem, postJSON(func(c *gin.Context, r service.StatementReq) (*service.Statement, error) {
 		return a.Bill.Issue(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+	}))
+
+	// V2.0 温控与能耗
+	staff.GET("/iot/rooms", a.list(a.Query.IoTRooms))
+	staff.GET("/iot/series", a.list(a.Query.IoTSeries))
+	staff.GET("/iot/alarms", a.list(a.Query.IoTAlarms))
+	staff.GET("/iot/door-impact", a.list(a.Query.IoTDoorImpact))
+	staff.GET("/iot/energy", a.list(a.Query.IoTEnergy))
+	staff.GET("/iot/tariff", a.list(a.Query.Tariff))
+	staff.POST("/iot/alarm/ack", mw.RequireRole("BOSS", "KEEPER"), postJSON(func(c *gin.Context, r service.AckReq) (map[string]any, error) {
+		return a.IoT.Ack(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+	}))
+	admin.GET("/devices", a.list(a.Query.IoTDevices))
+	admin.POST("/devices", postJSON(func(c *gin.Context, r service.DeviceReq) (map[string]any, error) {
+		return a.IoT.CreateDevice(c.Request.Context(), r)
+	}))
+	admin.POST("/devices/rotate-token", postJSON(func(c *gin.Context, r struct {
+		ID int64 `json:"id"`
+	}) (map[string]any, error) {
+		return a.IoT.RotateToken(c.Request.Context(), r.ID)
 	}))
 
 	boss := staff.Group("/bi", mw.RequireRole("BOSS", "FINANCE"))
