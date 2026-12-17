@@ -14,7 +14,7 @@ func (q *QueryService) IoTRooms(c *gin.Context) (any, error) {
 		s.min_c::text AS min_24h, s.max_c::text AS max_24h, s.avg_c::text AS avg_24h, s.door_min AS door_min_24h,
 		(SELECT COUNT(*) FROM iot_alarm a WHERE a.room_id=c.id AND a.ended_at IS NULL) AS active_alarms,
 		(SELECT string_agg(a.alarm_type, ',') FROM iot_alarm a WHERE a.room_id=c.id AND a.ended_at IS NULL) AS active_types,
-		d.device_code AS sensor_code, d.last_seen_at, (d.last_seen_at > NOW() - INTERVAL '10 minutes') AS online,
+		d.device_code AS sensor_code, d.last_seen_at, (d.last_seen_at > NOW() - make_interval(mins => d.offline_after_min)) AS online,
 		(SELECT device_code FROM iot_device m WHERE m.room_id=c.id AND m.device_type='METER' AND m.status=1) AS meter_code
 		FROM base_cold_room c
 		LEFT JOIN iot_device d ON d.room_id=c.id AND d.device_type='SENSOR' AND d.status=1
@@ -104,7 +104,7 @@ func (q *QueryService) IoTEnergy(c *gin.Context) (any, error) {
 
 func (q *QueryService) IoTDevices(c *gin.Context) (any, error) {
 	return q.rows(c, `SELECT d.id, d.device_code, d.device_name, d.device_type, d.room_id, COALESCE(c.room_name, CASE WHEN d.device_type='METER' THEN '制冷主机总表' END) AS room_name,
-		d.status, d.last_seen_at, (d.last_seen_at > NOW() - INTERVAL '10 minutes') AS online, d.created_at
+		d.status, d.last_seen_at, d.offline_after_min, (d.last_seen_at > NOW() - make_interval(mins => d.offline_after_min)) AS online, d.created_at
 		FROM iot_device d LEFT JOIN base_cold_room c ON c.id=d.room_id ORDER BY d.device_type DESC, d.device_code`)
 }
 

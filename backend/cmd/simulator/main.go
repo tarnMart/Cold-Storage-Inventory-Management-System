@@ -36,6 +36,7 @@ var (
 	migDir  = flag.String("migrations", "migrations", "迁移脚本目录")
 	tzName  = flag.String("tz", "Asia/Shanghai", "园区时区")
 	verbose = flag.Bool("v", false, "打印每日明细")
+	collCfg = flag.String("collector-config", "", "输出 iot-collector -simulate 用的设备配置（含令牌）")
 )
 
 type skuInfo struct {
@@ -61,6 +62,7 @@ type sim struct {
 	ops    struct{ careful, careless int64 }
 	stats  map[string]float64
 	endDay time.Time
+	iot    *iotRig
 	warns  []string
 }
 
@@ -98,12 +100,17 @@ func main() {
 
 	must(s.resetDB(bg))
 	must(s.buildMaster())
+	s.setupIoT(start)
 	log.Printf("仿真 %s → %s（%d 天），种子 %d", start.Format("2006-01-02"), end.Format("2006-01-02"), *days, *seed)
 
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		s.runDay(d, d.Sub(start).Hours()/24)
 	}
 	s.issueStatements(start, end)
+	s.iotAcks()
+	if *collCfg != "" {
+		defer s.writeCollectorConfig(*collCfg)
+	}
 	ok := s.reconcile(start, end)
 	s.report(start, end)
 	if !ok {
@@ -517,16 +524,19 @@ func (s *sim) cycleCount() {
 }
 
 func (s *sim) electricityAndSnapshot(day time.Time) {
-	// 共用总表：耗电随 容积×温区权重 与季节波动；峰谷综合电价 0.78 元/kWh
-	var base float64
-	_ = s.db.QueryRow(s.ctx, `SELECT SUM(volume_m3*cost_weight_factor)::float8 FROM base_cold_room WHERE status=1 AND temp_zone<>'STAGING'`).Scan(&base)
-	kwh := base * 0.42 * math.Max(0.8, s.norm(1, 0.06))
-	amt := kwh * 0.78
-	if _, err := s.db.Exec(s.ctx, `INSERT INTO fin_daily_electricity (bill_date, room_id, kwh, amount) VALUES ($1, 0, $2, $3)`,
-		day, r3(kwh), decimal.NewFromFloat(amt).Round(2)); err != nil {
-		log.Fatal(err)
+	// 电费来自智能电表读数（峰谷分时），先出当日读数再结算，最后固化快照
+	s.iotDay(day)
+	res, err := s.iot.svc.BuildDailyElectricity(s.ctx, day)
+	if err != nil {
+		log.Fatalf("电表电费 %s: %v", day.Format("01-02"), err)
 	}
-	s.stats["电费"] += math.Round(amt*100) / 100
+	for _, r := range res {
+		a, _ := r.Amount.Float64()
+		s.stats["电费"] += a
+		k, _ := r.Kwh.Float64()
+		s.stats["电量"] += k
+		s.stats["换表"] += float64(r.Resets)
+	}
 	if _, err := s.snap.RunDaily(s.ctx, day); err != nil {
 		log.Fatalf("快照 %s: %v", day.Format("01-02"), err)
 	}
@@ -618,8 +628,30 @@ func (s *sim) reconcile(start, end time.Time) bool {
 			(s.req_temp_zone='CHILLED' AND c.temp_zone='CHILLED') OR (s.req_temp_zone='FROZEN' AND c.temp_zone IN ('FROZEN','DEEP_FREEZE')) OR
 			(s.req_temp_zone='DEEP_FREEZE' AND c.temp_zone='DEEP_FREEZE'))`},
 		{"一个库位只放一托", `SELECT COUNT(*) FROM (SELECT location_id FROM inv_balance WHERE qty>0 GROUP BY location_id HAVING COUNT(*)>1) x`},
-		{"每日电费分摊合计 ⇄ 当日电费账单", `SELECT COUNT(*) FROM fin_daily_electricity e WHERE e.room_id=0 AND EXISTS (SELECT 1 FROM dw_daily_batch_snapshot WHERE snap_date=e.bill_date)
-			AND e.amount <> (SELECT SUM(daily_elec_cost_alloc) FROM dw_daily_batch_snapshot WHERE snap_date=e.bill_date)`},
+		{"每日电费分摊合计 ⇄ 电表日电费（有货冷间 + 总表）", `SELECT COUNT(*) FROM (SELECT DISTINCT snap_date FROM dw_daily_batch_snapshot) d WHERE
+			(SELECT SUM(daily_elec_cost_alloc) FROM dw_daily_batch_snapshot WHERE snap_date=d.snap_date) <>
+			(SELECT COALESCE(SUM(e.amount), 0) FROM fin_daily_electricity e WHERE e.bill_date=d.snap_date AND (
+				(e.room_id=0 AND EXISTS (SELECT 1 FROM dw_daily_batch_snapshot x WHERE x.snap_date=d.snap_date
+					AND x.room_id NOT IN (SELECT room_id FROM fin_daily_electricity WHERE bill_date=d.snap_date)))
+				OR (e.room_id<>0 AND EXISTS (SELECT 1 FROM dw_daily_batch_snapshot x WHERE x.snap_date=d.snap_date AND x.room_id=e.room_id))))`},
+		{"电表日电量合计 ⇄ 累计读数差（含换表）", fmt.Sprintf(`SELECT COUNT(*) FROM iot_device d WHERE d.device_type='METER' AND ABS(
+			COALESCE((SELECT SUM(kwh) FROM fin_daily_electricity f WHERE f.room_id=COALESCE(d.room_id, 0) AND f.bill_date < '%[1]s'), 0) -
+			COALESCE((SELECT SUM(CASE WHEN k >= p THEN k - p ELSE k END) FROM (SELECT kwh_total k, LAG(kwh_total) OVER (ORDER BY collected_at) p
+				FROM iot_meter_reading WHERE device_id=d.id AND collected_at <= '%[2]s') x WHERE p IS NOT NULL), 0)) > %[3]f`,
+			end.Format("2006-01-02"), end.Format(time.RFC3339), 0.001*end.Sub(start).Hours()/24)},
+		{"温度告警起点后持续超限满设定时长", `SELECT COUNT(*) FROM iot_alarm a JOIN base_cold_room c ON c.id=a.room_id
+			WHERE a.alarm_type IN ('OVER_TEMP','UNDER_TEMP') AND EXISTS (SELECT 1 FROM iot_room_telemetry t WHERE t.room_id=a.room_id
+			AND t.collected_at >= a.started_at AND t.collected_at < a.started_at + make_interval(mins => c.alarm_sustain_min)
+			AND CASE a.alarm_type WHEN 'OVER_TEMP' THEN t.temp_c <= c.max_temp_c + c.alarm_tolerance_c ELSE t.temp_c >= c.min_temp_c - c.alarm_tolerance_c END)`},
+		{"持续超温无漏报", `WITH t AS (SELECT t.room_id, t.collected_at, t.temp_c > c.max_temp_c + c.alarm_tolerance_c AS hot, c.alarm_sustain_min m
+				FROM iot_room_telemetry t JOIN base_cold_room c ON c.id=t.room_id),
+			g AS (SELECT *, SUM(CASE WHEN hot THEN 0 ELSE 1 END) OVER (PARTITION BY room_id ORDER BY collected_at) grp FROM t),
+			runs AS (SELECT room_id, MIN(collected_at) s, MAX(collected_at) e, MAX(m) m FROM g WHERE hot GROUP BY room_id, grp)
+			SELECT COUNT(*) FROM runs WHERE e - s >= make_interval(mins => m) AND NOT EXISTS (SELECT 1 FROM iot_alarm a WHERE a.room_id=runs.room_id
+				AND a.alarm_type='OVER_TEMP' AND a.started_at <= runs.s + make_interval(mins => m) AND COALESCE(a.ended_at, 'infinity') >= runs.s)`},
+		{"同冷间同类告警时间不重叠", `SELECT COUNT(*) FROM iot_alarm a JOIN iot_alarm b ON a.id < b.id AND COALESCE(a.room_id, 0)=COALESCE(b.room_id, 0)
+			AND a.alarm_type=b.alarm_type AND COALESCE(a.device_id, 0)=COALESCE(b.device_id, 0)
+			AND b.started_at < COALESCE(a.ended_at, 'infinity') AND a.started_at < COALESCE(b.ended_at, 'infinity')`},
 		{"账单合计 = 仓储+补差+超仓+装卸", `SELECT COUNT(*) FROM fin_statement WHERE total_amount <> storage_fee+min_charge_topup+overflow_fee+handling_fee`},
 		{"账单已收金额 ⇄ 收款流水之和", `SELECT COUNT(*) FROM fin_statement s WHERE s.paid_amount <> COALESCE((SELECT SUM(amount) FROM fin_receipt WHERE statement_id=s.id),0)
 			OR (s.status='PAID') <> (s.paid_amount = s.total_amount AND s.total_amount > 0)`},
@@ -712,7 +744,17 @@ func (s *sim) report(start, end time.Time) {
 	fmt.Printf("  尾箱干耗核销    %.1f kg（占出库 %.3f%%）\n", st["尾箱干耗kg"], 100*st["尾箱干耗kg"]/math.Max(1, st["出库kg"]))
 	fmt.Printf("  库内作业        移库 %.0f 托，盘点 %.0f 托\n", st["移库托数"], st["盘点托数"])
 	fmt.Printf("  自营销售额      ¥ %.2f\n", st["自营销售额"])
-	fmt.Printf("  电费            ¥ %.2f（已两级分摊到批次）\n", st["电费"])
+	fmt.Printf("  电费            ¥ %.2f / %.0f kWh（智能电表峰谷计费，已两级分摊到批次；换表 %.0f 次）\n", st["电费"], st["电量"], st["换表"])
+	fmt.Printf("  IoT 读数        %.0f 条\n", st["IoT读数"])
+	if rows, err := s.db.Query(s.ctx, `SELECT alarm_type, COUNT(*), COUNT(*) FILTER (WHERE acked_at IS NULL) FROM iot_alarm GROUP BY 1 ORDER BY 1`); err == nil {
+		for rows.Next() {
+			var t string
+			var n, open int
+			_ = rows.Scan(&t, &n, &open)
+			fmt.Printf("  告警 %-10s %d 条（待确认 %d）\n", t, n, open)
+		}
+		rows.Close()
+	}
 	fmt.Printf("  3PL 账单        %.0f 张，合计 ¥ %.2f\n", st["已出账单"], st["账单金额"])
 	fmt.Printf("  回款            ¥ %.2f（回款率 %.1f%%；未回款 %.0f 张，未到回款日 %.0f 张）\n", st["已回款"], 100*st["已回款"]/math.Max(1, st["账单金额"]), st["未回款账单"], st["未到回款日账单"])
 

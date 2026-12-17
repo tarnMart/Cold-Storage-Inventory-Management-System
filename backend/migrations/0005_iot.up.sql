@@ -14,6 +14,7 @@ CREATE TABLE iot_device (
     token_sha256    CHAR(64) NOT NULL,
     status          SMALLINT NOT NULL DEFAULT 1,
     last_seen_at    TIMESTAMPTZ,
+    offline_after_min INT NOT NULL DEFAULT 10 CHECK (offline_after_min BETWEEN 2 AND 1440),  -- 超过该分钟无新读数判离线（探头 10、电表 35）
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (device_type = 'METER' OR room_id IS NOT NULL)
 );

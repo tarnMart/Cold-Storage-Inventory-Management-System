@@ -28,7 +28,6 @@ type IoTService struct {
 
 const (
 	maxIngestBatch  = 2000
-	offlineAfter    = 10 * time.Minute
 	maxBackfillDays = 30
 )
 
@@ -140,6 +139,8 @@ type DeviceReq struct {
 	DeviceName string `json:"device_name"`
 	DeviceType string `json:"device_type"`
 	RoomID     *int64 `json:"room_id"`
+	// 0 = 按类型默认：探头 10 分钟（5 分钟上报一次），电表 35 分钟（15 分钟一次，容忍丢 1 次）
+	OfflineAfterMin int `json:"offline_after_min"`
 }
 
 // CreateDevice 登记设备并返回明文令牌（只显示这一次，库里只存 SHA-256）。
@@ -153,10 +154,19 @@ func (s *IoTService) CreateDevice(ctx context.Context, r DeviceReq) (map[string]
 	if r.DeviceType == "SENSOR" && r.RoomID == nil {
 		return nil, biz("温湿度探头必须绑定冷间")
 	}
+	if r.OfflineAfterMin == 0 {
+		r.OfflineAfterMin = 10
+		if r.DeviceType == "METER" {
+			r.OfflineAfterMin = 35
+		}
+	}
+	if r.OfflineAfterMin < 2 || r.OfflineAfterMin > 1440 {
+		return nil, biz("离线判定时长须为 2~1440 分钟")
+	}
 	tok := newToken()
 	var id int64
-	err := s.DB.QueryRow(ctx, `INSERT INTO iot_device (device_code, device_name, device_type, room_id, token_sha256) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-		r.DeviceCode, r.DeviceName, r.DeviceType, r.RoomID, hashToken(tok)).Scan(&id)
+	err := s.DB.QueryRow(ctx, `INSERT INTO iot_device (device_code, device_name, device_type, room_id, token_sha256, offline_after_min) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		r.DeviceCode, r.DeviceName, r.DeviceType, r.RoomID, hashToken(tok), r.OfflineAfterMin).Scan(&id)
 	if err != nil {
 		if e := dbErr(err, "设备编码"); e != err {
 			return nil, e
@@ -249,17 +259,20 @@ func (s *IoTService) Ingest(ctx context.Context, dev *Device, r IngestReq) (*Ing
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE iot_device SET last_seen_at=$2 WHERE id=$1`, dev.ID, now); err != nil {
+		// last_seen_at = 最新读数时间（数据新鲜度），而非连接时间：采集端断网缓存后补传，离线告警仍反映真实数据断档
+		first, last := r.Readings[0].At, r.Readings[len(r.Readings)-1].At
+		if _, err := tx.Exec(ctx, `UPDATE iot_device SET last_seen_at=GREATEST(COALESCE(last_seen_at, '-infinity'), $2) WHERE id=$1`, dev.ID, last); err != nil {
 			return err
 		}
-		// 恢复上报即关闭离线告警
+		// 恢复上报即关闭离线告警：结束时间 = 断档后的第一条读数
 		var offID int64
 		var room string
-		if err := tx.QueryRow(ctx, `UPDATE iot_alarm a SET ended_at=$2, peak_value=ROUND(EXTRACT(EPOCH FROM $2 - a.started_at)::numeric/60, 1)
-			WHERE device_id=$1 AND alarm_type='OFFLINE' AND ended_at IS NULL
-			RETURNING a.id, COALESCE((SELECT room_name FROM base_cold_room WHERE id=a.room_id), '总表')`, dev.ID, now).Scan(&offID, &room); err == nil {
+		var endAt time.Time
+		if err := tx.QueryRow(ctx, `UPDATE iot_alarm a SET ended_at=GREATEST(a.started_at, $2), peak_value=ROUND(EXTRACT(EPOCH FROM GREATEST(a.started_at, $2) - a.started_at)::numeric/60, 1)
+			WHERE device_id=$1 AND alarm_type='OFFLINE' AND ended_at IS NULL AND $3 > a.started_at
+			RETURNING a.id, COALESCE((SELECT room_name FROM base_cold_room WHERE id=a.room_id), '总表'), a.ended_at`, dev.ID, first, last).Scan(&offID, &room, &endAt); err == nil {
 			resp.Closed = append(resp.Closed, "OFFLINE")
-			notes = append(notes, alarmNote{id: offID, typ: "OFFLINE", room: room, at: now})
+			notes = append(notes, alarmNote{id: offID, typ: "OFFLINE", room: room, at: endAt})
 		} else if err != pgx.ErrNoRows {
 			return err
 		}
@@ -408,15 +421,15 @@ func (s *IoTService) ingestSensor(ctx context.Context, tx pgx.Tx, dev *Device, r
 	return notes, err
 }
 
-// CheckOffline 由 worker 每分钟调用：超过 10 分钟未上报的启用设备开离线告警，进行中的离线告警刷新持续分钟。
+// CheckOffline 由 worker 每分钟调用：超过设备离线判定时长没有新读数的启用设备开离线告警，进行中的离线告警刷新持续分钟。
 func (s *IoTService) CheckOffline(ctx context.Context) (int, error) {
 	now := nowFrom(ctx)
 	rows, err := s.DB.Query(ctx, `INSERT INTO iot_alarm (room_id, device_id, alarm_type, started_at, peak_value)
 		SELECT d.room_id, d.id, 'OFFLINE', d.last_seen_at, ROUND(EXTRACT(EPOCH FROM $1 - d.last_seen_at)::numeric/60, 1)
-		FROM iot_device d WHERE d.status=1 AND d.last_seen_at IS NOT NULL AND d.last_seen_at < $2
+		FROM iot_device d WHERE d.status=1 AND d.last_seen_at IS NOT NULL AND d.last_seen_at < $1 - make_interval(mins => d.offline_after_min)
 		AND NOT EXISTS (SELECT 1 FROM iot_alarm a WHERE a.device_id=d.id AND a.alarm_type='OFFLINE' AND a.ended_at IS NULL)
 		ON CONFLICT DO NOTHING
-		RETURNING id, started_at, COALESCE((SELECT room_name FROM base_cold_room c WHERE c.id=iot_alarm.room_id), '总表')`, now, now.Add(-offlineAfter))
+		RETURNING id, started_at, COALESCE((SELECT room_name FROM base_cold_room c WHERE c.id=iot_alarm.room_id), '总表')`, now)
 	if err != nil {
 		return 0, err
 	}
