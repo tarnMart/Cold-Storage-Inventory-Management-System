@@ -542,7 +542,8 @@ func (s *sim) issueStatements(start, end time.Time) {
 	}
 	rows.Close()
 	for m := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, start.Location()); m.AddDate(0, 1, 0).Before(end.AddDate(0, 0, 1)); m = m.AddDate(0, 1, 0) {
-		for _, o := range owners {
+		for i, o := range owners {
+			s.at = m.AddDate(0, 1, 1).Add(10*time.Hour + time.Duration(i)*7*time.Minute) // 次月 2 日逐个出账
 			st, err := s.bill.Issue(s.ctx, 1, service.StatementReq{OwnerID: o, Period: m.Format("2006-01")})
 			if err != nil {
 				s.warn("出账失败 %d %s: %v", o, m.Format("2006-01"), err)
@@ -551,12 +552,43 @@ func (s *sim) issueStatements(start, end time.Time) {
 			t, _ := st.Total.Float64()
 			s.stats["已出账单"]++
 			s.stats["账单金额"] += t
+			s.collect(st, end)
 		}
 	}
 }
 
 // salt 由种子随机流生成，替代 SQL random()，保证同一种子结果可复现
 func (s *sim) salt() string { return fmt.Sprintf("%x", s.rnd.Uint64()) }
+
+// collect 模拟回款：出账后 3~25 天陆续到账；约 1/4 只回一部分、约 1/6 一直未付（形成逾期）
+func (s *sim) collect(st *service.Statement, end time.Time) {
+	issued := st.Issued.IssuedAt
+	roll := s.rnd.Float64()
+	if roll < 0.17 {
+		s.stats["未回款账单"]++
+		return
+	}
+	payDay := issued.AddDate(0, 0, 3+s.pick(23))
+	if payDay.After(end) {
+		s.stats["未到回款日账单"]++
+		return
+	}
+	amt := st.Total
+	if roll < 0.42 {
+		amt = st.Total.Mul(d(0.4 + 0.4*s.rnd.Float64())).Round(2) // 部分回款
+	}
+	if !amt.IsPositive() {
+		return
+	}
+	s.at = payDay.Add(15 * time.Hour)
+	if _, err := s.bill.Receive(s.ctx, 5, service.ReceiptReq{StatementNo: st.Issued.StatementNo, Amount: amt,
+		Method: []string{"BANK", "BANK", "WECHAT", "ALIPAY"}[s.pick(4)], ReceivedOn: payDay.Format("2006-01-02"), Remark: "仿真回款"}); err != nil {
+		s.warn("收款失败: %v", err)
+		return
+	}
+	a, _ := amt.Float64()
+	s.stats["已回款"] += a
+}
 
 func (s *sim) warn(f string, a ...any) { s.warns = append(s.warns, fmt.Sprintf(f, a...)) }
 
@@ -589,6 +621,8 @@ func (s *sim) reconcile(start, end time.Time) bool {
 		{"每日电费分摊合计 ⇄ 当日电费账单", `SELECT COUNT(*) FROM fin_daily_electricity e WHERE e.room_id=0 AND EXISTS (SELECT 1 FROM dw_daily_batch_snapshot WHERE snap_date=e.bill_date)
 			AND e.amount <> (SELECT SUM(daily_elec_cost_alloc) FROM dw_daily_batch_snapshot WHERE snap_date=e.bill_date)`},
 		{"账单合计 = 仓储+补差+超仓+装卸", `SELECT COUNT(*) FROM fin_statement WHERE total_amount <> storage_fee+min_charge_topup+overflow_fee+handling_fee`},
+		{"账单已收金额 ⇄ 收款流水之和", `SELECT COUNT(*) FROM fin_statement s WHERE s.paid_amount <> COALESCE((SELECT SUM(amount) FROM fin_receipt WHERE statement_id=s.id),0)
+			OR (s.status='PAID') <> (s.paid_amount = s.total_amount AND s.total_amount > 0)`},
 		{"账单装卸费 ⇄ 绑定的装卸费流水", `SELECT COUNT(*) FROM fin_statement s WHERE s.handling_fee <> COALESCE((SELECT SUM(amount) FROM fin_handling_charge WHERE statement_id=s.id),0)`},
 		{"FEFO：同一商品同一出库单内按到期日先后拣货", `SELECT COUNT(*) FROM (SELECT a.order_id, a.sku_id, ib.exp_date,
 			LAG(ib.exp_date) OVER (PARTITION BY a.order_id, a.sku_id ORDER BY a.id) prev FROM ob_allocation a JOIN inv_batch ib ON ib.id=a.batch_id) x WHERE prev > exp_date`},
@@ -680,6 +714,7 @@ func (s *sim) report(start, end time.Time) {
 	fmt.Printf("  自营销售额      ¥ %.2f\n", st["自营销售额"])
 	fmt.Printf("  电费            ¥ %.2f（已两级分摊到批次）\n", st["电费"])
 	fmt.Printf("  3PL 账单        %.0f 张，合计 ¥ %.2f\n", st["已出账单"], st["账单金额"])
+	fmt.Printf("  回款            ¥ %.2f（回款率 %.1f%%；未回款 %.0f 张，未到回款日 %.0f 张）\n", st["已回款"], 100*st["已回款"]/math.Max(1, st["账单金额"]), st["未回款账单"], st["未到回款日账单"])
 
 	var qty int64
 	var w, pallets float64

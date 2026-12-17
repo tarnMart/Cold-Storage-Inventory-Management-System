@@ -14,8 +14,9 @@ PC-First 冷库管理网站：件重双控、月台地磅直连、FEFO 出库、
 | 库内作业 | ✅ 整托移库（温区校验、锁定托禁止）、盘点差异调整（必填原因，0 件即 0 重） |
 | 打印 | ✅ 本地打印桥 `cmd/print-bridge`（TSPL 托盘标，网口/USB，UTF-8→GBK，来源白名单）；拣货单、送货单、对账单浏览器打印模板 |
 | 账号权限 | ✅ 用户与角色管理（老板/财务/磅房文员/库管员），菜单按角色裁剪，接口按角色强制鉴权 |
+| V1.5 经营分析 | ✅ 自营批次真实净利（收入 − 采购 − 库租电费分摊 − 装卸费，在库按近 7 日成交价盯市）、干耗隐性折损与异常、压货保本 ≤15 天预警；冷间 2D 库位热力图（占用/库龄/效期/货主）；对账单分次收款、30 天账期逾期、未收款作废重出 |
 | 正式 Beta 前 | ⬜ 一家真实冷库试点：验证现场地磅仪表协议、条码机字库、网络环境 ⬜ 按试点反馈修正作业细节 |
-| 已知限制 | 针式打印机走浏览器打印（未直出 ESC/P 原始指令）；对账单"已收款"状态暂无界面操作；货主微信小程序、IoT 温控、PDA 属 V1.5/V2.0 |
+| 已知限制 | 针式打印机走浏览器打印（未直出 ESC/P 原始指令）；货主微信小程序、IoT 温控、PDA 属 V1.5/V2.0 |
 
 ## 目录
 
@@ -28,7 +29,7 @@ backend/                Go 1.26 + Gin + pgx/v5 + shopspring/decimal
   internal/domain       纯业务规则（零 IO，全部单测覆盖）
   internal/service      事务层：行锁 → 规则 → 改余额 → 写流水
   internal/middleware   JWT、角色、X-Idempotency-Key 幂等
-  migrations/           0001 文档 DDL；0002 补充表与防护；0003 对账单；seed/ 演示数据（勿用于生产）；down/ 回滚
+  migrations/           0001 文档 DDL；0002 补充表与防护；0003 对账单；0004 应收；seed/ 演示数据（勿用于生产）；down/ 回滚
 frontend/               npm workspaces
   packages/shared-core  decimal.js 双单位计算、地磅帧解析、扫码枪识别（零 DOM，可复用到 PDA）
   apps/web-pc           React 19 + AntD 5 紧凑模式 + AG Grid 33 + TanStack Query 5 + Zustand 5
@@ -49,6 +50,8 @@ deploy/docker-compose.yml  TimescaleDB(PG16) + Redis + api + worker + nginx 园�
 | 库内作业 | `POST /api/v1/inventory/move`、`/inventory/cycle-adjust` | 行锁 + MOVE / CYCLE_ADJUST 流水 |
 | 取消出库 | `POST /api/v1/outbound/cancel` | 释放 FEFO 软锁 |
 | 3PL 月结 | `POST /api/v1/billing/statement/{preview,issue}`、`GET /billing/statements` | 出账在事务内重算并固化 JSON 明细；同货主同账期唯一 |
+| 应收 | `POST /api/v1/billing/statement/{receive,void}`、`GET /billing/receipts` | 分次收款不可超收；已收款不可作废；作废后解绑装卸费可重新出账 |
+| 经营分析 | `GET /api/v1/bi/batch-profit`、`GET /bi/room-heatmap/:roomId`、`GET /bi/overview` | 批次净利与保本天数；库位热力图；驾驶舱 30 日趋势 |
 | 用户 | `GET/POST /api/v1/sys/users` | 仅老板；不能停用自己；密码 ≥ 8 位 bcrypt |
 | 防护 | — | 全接口 JWT + 角色；过账接口强制幂等键（短锁 + 结果落库重放）；`inv_ledger` 数据库触发器禁止 UPDATE/DELETE；CHECK 零负库存 |
 | 外设 | `src/hardware/` | Web Serial 地磅（通用 ASCII / ST-US 标志 / XK3190 逆序帧，字符串精度）、键盘楔扫码枪(<30ms)、TSPL 托盘标打印桥（不可用时降级浏览器打印） |
@@ -78,10 +81,10 @@ cd backend && go run ./cmd/simulator -db postgres://.../wms_sim -reset -days 75 
 | 0 件必为 0 重 / 锁定 ⇄ 预占 | 尾箱干耗平账无残留；锁定量与未完成出库单一致 |
 | 批次初始量 ⇄ 入库流水 / 温区 / 一位一托 | 主数据与库存一致 |
 | 电费分摊 ⇄ 电费账单 / 快照 ⇄ 余额回推 | 两级分摊分毫不差；日终快照可由当前余额与后续流水回推 |
-| 账单 = 分项之和 = 明细逐行之和；装卸费 ⇄ 绑定流水 | 月结账单可审计 |
+| 账单 = 分项之和 = 明细逐行之和；装卸费 ⇄ 绑定流水；已收 ⇄ 收款流水 | 月结账单与应收可审计 |
 | FEFO（单内） | 同一出库单内按到期日先后拣货（跨单的全局 FEFO 由 `domain` 单测覆盖） |
 
-最近一次（75 天，种子 42）：236 车入库 688.9 吨、289 单出库 475.9 吨，6 张 3PL 账单，14 项对账全部为 0；另用种子 7（120 天，库位占用 93%）、2026（90 天）复核通过。
+最近一次（75 天，种子 42）：236 车入库 688.9 吨、289 单出库 475.9 吨，6 张 3PL 账单（含分次回款与逾期），15 项对账全部为 0；另用种子 7（120 天，库位占用 93%）、2026（90 天）复核通过。
 
 ## 月台打印桥部署（每台磅房电脑）
 

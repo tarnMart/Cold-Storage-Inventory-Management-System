@@ -35,7 +35,8 @@ export function BalancePage() {
     setAction({ kind, row });
   };
   const submitAction = async () => {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     try {
       if (action!.kind === 'move') await move.mutateAsync({ balance_id: action!.row.id, to_location_id: v.to_location_id, remark: v.remark ?? '' });
       else await adjust.mutateAsync({ balance_id: action!.row.id, counted_qty: v.counted_qty, counted_weight_kg: String(v.counted_weight_kg ?? '0'), reason: v.reason });

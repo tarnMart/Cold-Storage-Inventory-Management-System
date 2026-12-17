@@ -21,7 +21,8 @@ export function UsersPage() {
   const [form] = Form.useForm();
   const save = useSave<object>('/api/v1/sys/users', ['users']);
   const submit = async () => {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     try {
       await save.mutateAsync({ ...v, id: editing?.id ?? 0, password: v.password ?? '', status: v.enabled ? 1 : 2 });
       setEditing(null);

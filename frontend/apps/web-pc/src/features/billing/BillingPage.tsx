@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { Alert, App, Button, Card, Col, DatePicker, Descriptions, Empty, Row, Select, Space, Table, Tag, Typography } from 'antd';
-import { AuditOutlined, CalculatorOutlined, PrinterOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, Modal, Progress, Row, Select, Space, Table, Tag, Typography } from 'antd';
+import { AuditOutlined, CalculatorOutlined, ClockCircleOutlined, MoneyCollectOutlined, PrinterOutlined, StopOutlined, WalletOutlined } from '@ant-design/icons';
+import { D, sum } from '@cold/shared-core';
+import { auth } from '../../api/client';
+import { Kpi } from '../../components/Kpi';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, newIdemKey, type List } from '../../api/client';
@@ -13,7 +16,11 @@ interface Statement {
   owner_id: number; owner_name: string; period: string; billing_mode: string; storage_fee: string; min_charge_topup: string; overflow_fee: string;
   handling_fee: string; total_amount: string; lines: Line[]; issued?: { statement_no: string; issued_at: string; status: string };
 }
-type Hist = { id: number; statement_no: string; owner_id: number; owner_name: string; period: string; total_amount: string; status: string; issued_at: string; issued_by: string };
+type Hist = { id: number; statement_no: string; owner_id: number; owner_name: string; period: string; total_amount: string; paid_amount: string; outstanding: string; status: string;
+  issued_at: string; due_date: string; overdue_days: number; issued_by: string; last_received_on: string | null };
+type Receipt = { receipt_no: string; amount: string; method: string; received_on: string; remark: string | null; operator: string };
+const METHOD: Record<string, string> = { BANK: '银行转账', WECHAT: '微信', ALIPAY: '支付宝', CASH: '现金', OFFSET: '抵扣' };
+const STATUS: Record<string, { label: string; color: string }> = { ISSUED: { label: '待收款', color: 'blue' }, PARTIAL: { label: '部分收款', color: 'orange' }, PAID: { label: '已结清', color: 'green' }, VOID: { label: '已作废', color: 'default' } };
 const KIND: Record<string, { label: string; color: string }> = {
   STORAGE: { label: '冷藏费', color: 'blue' }, MIN_TOPUP: { label: '起租补差', color: 'orange' }, OVERFLOW: { label: '超仓费', color: 'red' }, HANDLING: { label: '装卸费', color: 'green' },
 };
@@ -28,6 +35,29 @@ export function BillingPage() {
   const [period, setPeriod] = useState<Dayjs>(dayjs().subtract(1, 'month'));
   const [st, setSt] = useState<Statement | null>(null);
   const hist = useQuery({ queryKey: ['statements'], queryFn: () => api.get<List<Hist>>('/api/v1/billing/statements'), select: (d) => d.items });
+
+  const isBoss = auth.user()?.role === 'BOSS';
+  const [recv, setRecv] = useState<Hist | null>(null);
+  const [voiding, setVoiding] = useState<Hist | null>(null);
+  const [rform] = Form.useForm();
+  const [vform] = Form.useForm();
+  const cur = (hist.data ?? []).find((h) => h.statement_no === st?.issued?.statement_no && h.status !== 'VOID');
+  const receipts = useQuery({ queryKey: ['receipts', cur?.statement_no], enabled: !!cur, queryFn: () => api.get<List<Receipt>>(`/api/v1/billing/receipts?statement_no=${cur!.statement_no}`), select: (d) => d.items });
+  const receive = useMutation({
+    mutationFn: (b: object) => api.post('/api/v1/billing/statement/receive', b, newIdemKey()),
+    onSuccess: () => { message.success('收款已登记'); setRecv(null); qc.invalidateQueries({ queryKey: ['statements'] }); qc.invalidateQueries({ queryKey: ['receipts'] }); },
+    onError: (e: Error) => { message.error(e.message); },
+  });
+  const voidM = useMutation({
+    mutationFn: (b: object) => api.post('/api/v1/billing/statement/void', b),
+    onSuccess: () => { message.success('已作废，可重新出账'); setVoiding(null); setSt(null); qc.invalidateQueries({ queryKey: ['statements'] }); },
+    onError: (e: Error) => { message.error(e.message); },
+  });
+  const active = (hist.data ?? []).filter((h) => h.status !== 'VOID');
+  const ar = { total: D(sum(active.map((h) => h.total_amount), 2)), paid: D(sum(active.map((h) => h.paid_amount), 2)), open: D(sum(active.map((h) => h.outstanding), 2)),
+    overdue: D(sum(active.filter((h) => h.overdue_days > 0 && D(h.outstanding).greaterThan(0)).map((h) => h.outstanding), 2)),
+    overdueN: active.filter((h) => h.overdue_days > 0 && D(h.outstanding).greaterThan(0)).length };
+  const openRecv = (h: Hist) => { rform.setFieldsValue({ amount: h.outstanding, method: 'BANK', received_on: dayjs(), remark: '' }); setRecv(h); };
 
   const req = () => ({ owner_id: ownerId, period: period.format('YYYY-MM') });
   const preview = useMutation({ mutationFn: () => api.post<Statement>('/api/v1/billing/statement/preview', req()), onSuccess: setSt, onError: (e: Error) => { message.error(e.message); } });
@@ -55,6 +85,13 @@ export function BillingPage() {
   return (
     <div className="page">
       <PageHead title="3PL 月结对账单" sub="按合同计费：零租按日按吨（日终快照）+ 最低起租补差 / 包托月租 + 超仓 / 装卸增值费；先预览，账期结束后确认出账" />
+      <Row gutter={12}>
+        <Col span={6}><Kpi icon={<AuditOutlined />} color="#1062d6" label="累计出账" value={money(ar.total.toFixed(2))} foot={`${active.length} 张有效账单`} /></Col>
+        <Col span={6}><Kpi icon={<WalletOutlined />} color="#16a34a" label="已回款" value={money(ar.paid.toFixed(2))}
+          foot={<Progress percent={ar.total.greaterThan(0) ? Number(ar.paid.div(ar.total).times(100).toFixed(1)) : 0} size="small" style={{ width: 140, margin: 0 }} />} /></Col>
+        <Col span={6}><Kpi icon={<MoneyCollectOutlined />} color="#d97706" label="应收未收" value={money(ar.open.toFixed(2))} foot={`${active.filter((h) => D(h.outstanding).greaterThan(0)).length} 张待收`} /></Col>
+        <Col span={6}><Kpi icon={<ClockCircleOutlined />} color={ar.overdueN ? '#dc2626' : '#64748b'} label="逾期未收（账期 30 天）" value={money(ar.overdue.toFixed(2))} foot={`${ar.overdueN} 张逾期`} /></Col>
+      </Row>
       <Card size="small">
         <Space wrap>
           <Select placeholder="选择代管货主" style={{ width: 220 }} value={ownerId} onChange={(v) => { setOwnerId(v); setSt(null); }} options={tpl.map((o) => ({ value: o.id, label: o.owner_name }))} />
@@ -78,7 +115,20 @@ export function BillingPage() {
             <Descriptions.Item label="装卸费">{money(st.handling_fee)}</Descriptions.Item>
             <Descriptions.Item label="合计"><Typography.Text strong style={{ fontSize: 16 }}>{money(st.total_amount)}</Typography.Text></Descriptions.Item>
           </Descriptions>
-          <Table<Line> size="small" rowKey={(l, i) => `${l.kind}-${l.ref}-${i}`} dataSource={st.lines} pagination={false} locale={{ emptyText: '本期无费用' }} columns={[
+          {cur && (
+            <Alert style={{ marginBottom: 12 }} type={cur.status === 'PAID' ? 'success' : cur.overdue_days > 0 ? 'error' : 'info'} showIcon
+              message={<Space split="·"><span>{STATUS[cur.status]?.label}</span><span>已收 {money(cur.paid_amount)} / {money(cur.total_amount)}</span>
+                <span>到期日 {cur.due_date}{cur.overdue_days > 0 && D(cur.outstanding).greaterThan(0) ? `（已逾期 ${cur.overdue_days} 天）` : ''}</span></Space>}
+              action={<Space>
+                {D(cur.outstanding).greaterThan(0) && <Button size="small" type="primary" icon={<MoneyCollectOutlined />} onClick={() => openRecv(cur)}>登记收款</Button>}
+                {isBoss && D(cur.paid_amount).isZero() && <Button size="small" danger icon={<StopOutlined />} onClick={() => { vform.resetFields(); setVoiding(cur); }}>作废</Button>}
+              </Space>}
+              description={receipts.data?.length ? <Table<Receipt> size="small" rowKey="receipt_no" pagination={false} dataSource={receipts.data} style={{ marginTop: 6 }} columns={[
+                { title: '收款日', dataIndex: 'received_on' }, { title: '方式', dataIndex: 'method', render: (v) => METHOD[v] ?? v },
+                { title: '金额', dataIndex: 'amount', align: 'right', render: (v) => <b className="mono">{money(v)}</b> }, { title: '经办', dataIndex: 'operator' }, { title: '备注', dataIndex: 'remark' },
+              ]} /> : undefined} />
+          )}
+          <Table<Line> size="small" rowKey={(l, i) => `${l.kind}-${l.ref}-${i}`} dataSource={st.lines} pagination={{ pageSize: 15, showSizeChanger: false, showTotal: (t) => `共 ${t} 条明细` }} locale={{ emptyText: '本期无费用' }} columns={[
             { title: '类型', dataIndex: 'kind', width: 100, render: (v) => <Tag color={KIND[v]?.color}>{KIND[v]?.label ?? v}</Tag> },
             { title: '单据 / 批次', dataIndex: 'ref', render: (v) => <span className="mono">{v}</span> }, { title: '摘要', dataIndex: 'desc' },
             { title: '计费依据', dataIndex: 'basis', render: (v) => <span style={{ color: '#64748b' }}>{v}</span> },
@@ -94,11 +144,37 @@ export function BillingPage() {
           onRow={(h) => ({ style: { cursor: 'pointer' }, onClick: () => { setOwnerId(h.owner_id); setPeriod(dayjs(h.period + '-01')); api.post<Statement>('/api/v1/billing/statement/preview', { owner_id: h.owner_id, period: h.period }).then(setSt); } })}
           columns={[
             { title: '单号', dataIndex: 'statement_no', render: (v) => <span className="mono">{v}</span> }, { title: '货主', dataIndex: 'owner_name' }, { title: '账期', dataIndex: 'period' },
-            { title: '合计', dataIndex: 'total_amount', align: 'right', render: (v) => <b className="mono">{Number(v).toFixed(2)}</b> },
-            { title: '状态', dataIndex: 'status', render: (v) => <Tag color={v === 'PAID' ? 'green' : 'blue'}>{v === 'PAID' ? '已收款' : '已出账'}</Tag> },
-            { title: '出账人', dataIndex: 'issued_by' }, { title: '出账时间', dataIndex: 'issued_at', render: (v) => dayjs(v).format('YYYY-MM-DD HH:mm') },
+            { title: '合计', dataIndex: 'total_amount', align: 'right', render: (v) => <b className="mono">{money(v)}</b> },
+            { title: '回款', width: 170, render: (_, h) => h.status === 'VOID' ? '-' : <Progress size="small" style={{ margin: 0 }} percent={D(h.total_amount).greaterThan(0) ? Number(D(h.paid_amount).div(h.total_amount).times(100).toFixed(0)) : 100}
+                status={h.status === 'PAID' ? 'success' : h.overdue_days > 0 ? 'exception' : 'normal'} /> },
+            { title: '未收', dataIndex: 'outstanding', align: 'right', render: (v, h) => h.status === 'VOID' ? '-' : <span className="mono" style={{ color: D(v).greaterThan(0) ? '#d97706' : '#94a3b8' }}>{money(v)}</span> },
+            { title: '状态', dataIndex: 'status', render: (v, h) => <Space size={4}><Tag color={STATUS[v]?.color}>{STATUS[v]?.label ?? v}</Tag>
+                {h.overdue_days > 0 && D(h.outstanding).greaterThan(0) && v !== 'VOID' && <Tag color="red" bordered={false}>逾期 {h.overdue_days} 天</Tag>}</Space> },
+            { title: '到期日', dataIndex: 'due_date' }, { title: '出账时间', dataIndex: 'issued_at', render: (v) => dayjs(v).format('YYYY-MM-DD') },
+            { title: '', width: 90, render: (_, h) => h.status !== 'VOID' && D(h.outstanding).greaterThan(0)
+                ? <Button size="small" type="link" icon={<MoneyCollectOutlined />} onClick={(e) => { e.stopPropagation(); openRecv(h); }}>收款</Button> : null },
           ]} />
       </Card>
+      <Modal title={`登记收款 · ${recv?.owner_name ?? ''} ${recv?.period ?? ''}`} open={!!recv} onCancel={() => setRecv(null)} confirmLoading={receive.isPending} destroyOnClose
+        onOk={async () => { const v = await rform.validateFields().catch(() => null); if (!v) return; receive.mutate({ statement_no: recv!.statement_no, amount: String(v.amount), method: v.method, received_on: v.received_on.format('YYYY-MM-DD'), remark: v.remark ?? '' }); }}>
+        {recv && <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+          <Descriptions.Item label="应收">{money(recv.total_amount)}</Descriptions.Item><Descriptions.Item label="已收">{money(recv.paid_amount)}</Descriptions.Item>
+          <Descriptions.Item label="未收"><b style={{ color: '#d97706' }}>{money(recv.outstanding)}</b></Descriptions.Item></Descriptions>}
+        <Form form={rform} layout="vertical">
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="amount" label="本次收款 元" rules={[{ required: true }, { validator: (_, v) => (D(v ?? 0).greaterThan(0) && recv && !D(v).greaterThan(recv.outstanding)
+              ? Promise.resolve() : Promise.reject(new Error(`须大于 0 且不超过未收 ${recv?.outstanding}`))) }]}><InputNumber min={0} stringMode style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="method" label="收款方式" rules={[{ required: true }]}><Select options={Object.entries(METHOD).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="received_on" label="到账日期" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} disabledDate={(d) => d.isAfter(dayjs())} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="remark" label="备注"><Input placeholder="如：银行流水号后 6 位" /></Form.Item></Col>
+          </Row>
+        </Form>
+      </Modal>
+      <Modal title="作废对账单" open={!!voiding} onCancel={() => setVoiding(null)} okText="确认作废" okButtonProps={{ danger: true }} confirmLoading={voidM.isPending} destroyOnClose
+        onOk={async () => { const v = await vform.validateFields().catch(() => null); if (!v) return; voidM.mutate({ statement_no: voiding!.statement_no, reason: v.reason }); }}>
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="作废后该账期装卸费将解绑，可按当前合同重新出账；已收款账单不可作废。" />
+        <Form form={vform} layout="vertical"><Form.Item name="reason" label="作废原因" rules={[{ required: true, message: '请填写原因' }]}><Input.TextArea rows={2} /></Form.Item></Form>
+      </Modal>
       <Row><Col span={24}><Typography.Text type="secondary" style={{ fontSize: 12 }}>口径：最低起租天数在批次出清当月一次性补差，补差基数为该批次历史日均已计提冷藏费（当天进出按初始吨位 × 单价）。</Typography.Text></Col></Row>
     </div>
   );

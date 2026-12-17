@@ -125,6 +125,13 @@ func (a *API) Register(r *gin.Engine) {
 	// 3PL 月结
 	bill := staff.Group("/billing", mw.RequireRole("BOSS", "FINANCE"))
 	bill.GET("/statements", a.list(a.Query.Statements))
+	bill.GET("/receipts", a.list(a.Query.Receipts))
+	bill.POST("/statement/receive", idem, postJSON(func(c *gin.Context, r service.ReceiptReq) (*service.ReceiptResp, error) {
+		return a.Bill.Receive(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+	}))
+	bill.POST("/statement/void", mw.RequireRole("BOSS"), postJSON(func(c *gin.Context, r service.VoidReq) (map[string]any, error) {
+		return a.Bill.Void(c.Request.Context(), r)
+	}))
 	bill.POST("/statement/preview", postJSON(func(c *gin.Context, r service.StatementReq) (*service.Statement, error) {
 		return a.Bill.Build(c.Request.Context(), r)
 	}))

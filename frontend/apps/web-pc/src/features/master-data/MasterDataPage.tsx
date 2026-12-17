@@ -31,7 +31,8 @@ function RoomsTab({ canEdit }: { canEdit: boolean }) {
   const [form] = Form.useForm();
   const save = useSave<object>('/api/v1/master/rooms', ['rooms', 'overview', 'locations']);
   const submit = async () => {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     try {
       await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, min_temp_c: str(v.min_temp_c), max_temp_c: str(v.max_temp_c), volume_m3: str(v.volume_m3), cost_weight_factor: str(v.cost_weight_factor), status: v.enabled ? 1 : 2 });
       ed.close();
@@ -85,18 +86,21 @@ function LocationsTab({ canEdit }: { canEdit: boolean }) {
   const rows = useMemo(() => (data ?? []).filter((l) => (!roomId || l.room_id === roomId) && (!kw || l.loc_code.toLowerCase().includes(kw.toLowerCase()))), [data, roomId, kw]);
   const toggleLock = (l: Location) => save.mutate({ ...l, max_weight_kg: str(l.max_weight_kg), aisle_no: l.aisle_no ?? '', rack_no: l.rack_no ?? '', is_locked: !l.is_locked });
   const submit = async () => {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     try {
       await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, max_weight_kg: str(v.max_weight_kg) });
       ed.close();
     } catch { /* 错误已由 useSave 提示 */ }
   };
   const doPreview = async () => {
-    const v = await gen.validateFields();
+    const v = await gen.validateFields().catch(() => null);
+    if (!v) return;
     try { setPreview(await api.post('/api/v1/master/locations/batch', { ...v, dry_run: true })); } catch (e) { message.error((e as Error).message); }
   };
   const doGenerate = async () => {
-    const v = await gen.validateFields();
+    const v = await gen.validateFields().catch(() => null);
+    if (!v) return;
     try {
       const r = await batch.mutateAsync({ ...v, dry_run: false });
       message.info(`新建 ${r.created} 个，已存在跳过 ${r.skipped} 个`);
@@ -172,7 +176,8 @@ function SkusTab({ canEdit }: { canEdit: boolean }) {
   const save = useSave<object>('/api/v1/master/skus', ['skus']);
   const rows = (data ?? []).filter((s) => !kw || `${s.sku_code}${s.sku_name}`.toLowerCase().includes(kw.toLowerCase()));
   const submit = async () => {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     try {
       await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, std_unit_weight_kg: str(v.std_unit_weight_kg), tare_weight_kg: str(v.tare_weight_kg),
         weight_tolerance_pct: str(v.weight_tolerance_pct), std_monthly_shrink_pct: str(v.std_monthly_shrink_pct), status: v.enabled ? 1 : 2 });
@@ -227,7 +232,8 @@ function OwnersTab({ canEdit }: { canEdit: boolean }) {
   const self = Form.useWatch('is_self_operated', form);
   const save = useSave<object>('/api/v1/master/owners', ['owners']);
   const submit = async () => {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     try {
       await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, unit_storage_rate: str(v.unit_storage_rate), inbound_handling_rate: str(v.inbound_handling_rate),
       outbound_handling_rate: str(v.outbound_handling_rate), contact_phone: v.contact_phone ?? '', status: v.enabled ? 1 : 2 });

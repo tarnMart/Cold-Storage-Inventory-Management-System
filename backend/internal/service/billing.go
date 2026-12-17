@@ -79,7 +79,7 @@ func (s *BillingService) build(ctx context.Context, q querier, r StatementReq) (
 	}
 	var detail []byte
 	var issued IssuedInfo
-	err = q.QueryRow(ctx, `SELECT statement_no, issued_at, status, detail FROM fin_statement WHERE owner_id=$1 AND period=$2`, r.OwnerID, r.Period).
+	err = q.QueryRow(ctx, `SELECT statement_no, issued_at, status, detail FROM fin_statement WHERE owner_id=$1 AND period=$2 AND status<>'VOID'`, r.OwnerID, r.Period).
 		Scan(&issued.StatementNo, &issued.IssuedAt, &issued.Status, &detail)
 	if err == nil {
 		var saved Statement
@@ -222,10 +222,12 @@ func (s *BillingService) Issue(ctx context.Context, actorID int64, r StatementRe
 			return biz("账期尚未结束，不能出账（可先预览）")
 		}
 		detail, _ := json.Marshal(st)
-		no := newNo("ST")
+		issuedAt := nowFrom(ctx)
+		no := newNoAt("ST", issuedAt)
 		var id int64
-		if err := tx.QueryRow(ctx, `INSERT INTO fin_statement (statement_no, owner_id, period, storage_fee, min_charge_topup, overflow_fee, handling_fee, total_amount, detail, issued_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, no, r.OwnerID, r.Period, st.StorageFee, st.MinTopUp, st.OverflowFee, st.HandlingFee, st.Total, detail, actorID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO fin_statement (statement_no, owner_id, period, storage_fee, min_charge_topup, overflow_fee, handling_fee, total_amount, detail, issued_by, issued_at, due_date)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, no, r.OwnerID, r.Period, st.StorageFee, st.MinTopUp, st.OverflowFee, st.HandlingFee, st.Total, detail, actorID,
+			issuedAt, issuedAt.AddDate(0, 0, paymentTermDays)).Scan(&id); err != nil {
 			return dbErr(err, "对账单")
 		}
 		if len(st.chargeIDs) > 0 {
@@ -233,7 +235,7 @@ func (s *BillingService) Issue(ctx context.Context, actorID int64, r StatementRe
 				return err
 			}
 		}
-		st.Issued = &IssuedInfo{StatementNo: no, IssuedAt: time.Now(), Status: "ISSUED"}
+		st.Issued = &IssuedInfo{StatementNo: no, IssuedAt: issuedAt, Status: "ISSUED"}
 		out = st
 		return nil
 	})
@@ -241,3 +243,114 @@ func (s *BillingService) Issue(ctx context.Context, actorID int64, r StatementRe
 }
 
 func n2s(n int) string { return decimal.NewFromInt(int64(n)).String() }
+
+// paymentTermDays 账期：出账后 30 天到期
+const paymentTermDays = 30
+
+var validPayMethods = map[string]bool{"BANK": true, "WECHAT": true, "ALIPAY": true, "CASH": true, "OFFSET": true}
+
+type ReceiptReq struct {
+	StatementNo string          `json:"statement_no"`
+	Amount      decimal.Decimal `json:"amount"`
+	Method      string          `json:"method"`
+	ReceivedOn  string          `json:"received_on"`
+	Remark      string          `json:"remark"`
+}
+
+type ReceiptResp struct {
+	StatementNo string          `json:"statement_no"`
+	PaidAmount  decimal.Decimal `json:"paid_amount"`
+	Outstanding decimal.Decimal `json:"outstanding"`
+	Status      string          `json:"status"`
+}
+
+// Receive 登记收款：支持分次收款，不允许超收；全部收齐置 PAID。
+func (s *BillingService) Receive(ctx context.Context, actorID int64, r ReceiptReq) (*ReceiptResp, error) {
+	if !r.Amount.IsPositive() {
+		return nil, biz("收款金额必须大于 0")
+	}
+	if !validPayMethods[r.Method] {
+		return nil, biz("收款方式非法")
+	}
+	on, err := time.Parse("2006-01-02", r.ReceivedOn)
+	if err != nil {
+		return nil, biz("收款日期格式错误")
+	}
+	resp := &ReceiptResp{StatementNo: r.StatementNo}
+	err = inTx(ctx, s.DB, func(tx pgx.Tx) error {
+		var id int64
+		var total, paid decimal.Decimal
+		var status string
+		var issued time.Time
+		if err := tx.QueryRow(ctx, `SELECT id, total_amount, paid_amount, status, issued_at::date FROM fin_statement WHERE statement_no=$1 FOR UPDATE`, r.StatementNo).
+			Scan(&id, &total, &paid, &status, &issued); err != nil {
+			return biz("对账单不存在")
+		}
+		if status == "VOID" || status == "PAID" {
+			return biz("对账单状态为 %s，不能收款", status)
+		}
+		if on.Before(issued) { // issued 为园区时区下的出账日期
+			return biz("收款日期不能早于出账日期")
+		}
+		amt := r.Amount.Round(2)
+		if paid.Add(amt).GreaterThan(total) {
+			return biz("超收：未收余额 %s 元，本次 %s 元", total.Sub(paid).StringFixed(2), amt.StringFixed(2))
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO fin_receipt (receipt_no, statement_id, amount, method, received_on, remark, operator_id) VALUES ($1,$2,$3,$4,$5,NULLIF($6,''),$7)`,
+			newNoAt("RC", nowFrom(ctx)), id, amt, r.Method, on, r.Remark, actorID); err != nil {
+			return err
+		}
+		paid = paid.Add(amt)
+		status = "PARTIAL"
+		if paid.Equal(total) {
+			status = "PAID"
+		}
+		if _, err := tx.Exec(ctx, `UPDATE fin_statement SET paid_amount=$2, status=$3 WHERE id=$1`, id, paid, status); err != nil {
+			return err
+		}
+		resp.PaidAmount, resp.Outstanding, resp.Status = paid, total.Sub(paid), status
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+type VoidReq struct {
+	StatementNo string `json:"statement_no"`
+	Reason      string `json:"reason"`
+}
+
+// Void 作废：仅未收款账单可作废；解绑装卸费，使该账期可重新出账。
+func (s *BillingService) Void(ctx context.Context, r VoidReq) (map[string]any, error) {
+	if r.Reason == "" {
+		return nil, biz("作废必须填写原因")
+	}
+	var released int64
+	err := inTx(ctx, s.DB, func(tx pgx.Tx) error {
+		var id int64
+		var status string
+		var paid decimal.Decimal
+		if err := tx.QueryRow(ctx, `SELECT id, status, paid_amount FROM fin_statement WHERE statement_no=$1 FOR UPDATE`, r.StatementNo).Scan(&id, &status, &paid); err != nil {
+			return biz("对账单不存在")
+		}
+		if status == "VOID" {
+			return biz("对账单已作废")
+		}
+		if paid.IsPositive() {
+			return biz("已收款 %s 元，不能作废（请先线下冲红）", paid.StringFixed(2))
+		}
+		tag, err := tx.Exec(ctx, `UPDATE fin_handling_charge SET statement_id=NULL WHERE statement_id=$1`, id)
+		if err != nil {
+			return err
+		}
+		released = tag.RowsAffected()
+		_, err = tx.Exec(ctx, `UPDATE fin_statement SET status='VOID', detail = detail || jsonb_build_object('void_reason', $2::text) WHERE id=$1`, id, r.Reason)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"released_charges": released}, nil
+}

@@ -125,7 +125,8 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
 
   const submit = useMutation({
     mutationFn: async () => {
-      const v = await form.validateFields();
+      const v = await form.validateFields().catch(() => null);
+      if (!v) throw new Error('请完善标红的必填项');
       if (!filled.length) throw new Error('请至少录入一行件数和毛重');
       const locMap = new Map(locations?.map((l) => [l.loc_code, l.id]));
       for (const [i, r] of filled.entries()) {

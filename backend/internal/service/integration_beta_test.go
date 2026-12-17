@@ -138,6 +138,39 @@ func TestBetaFeatures(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// --- 应收：分次收款、超收拦截、收齐后不可再收 / 不可作废 ---
+	no := issued.Issued.StatementNo
+	today := time.Now().Format("2006-01-02")
+	if r, err := bill.Receive(ctx, 1, ReceiptReq{StatementNo: no, Amount: d("10"), Method: "BANK", ReceivedOn: today}); err != nil || r.Status != "PARTIAL" || !r.Outstanding.Equal(d("11.99")) {
+		t.Fatalf("部分收款 %+v %v", r, err)
+	}
+	if _, err := bill.Receive(ctx, 1, ReceiptReq{StatementNo: no, Amount: d("12"), Method: "BANK", ReceivedOn: today}); !errors.As(err, &be) {
+		t.Fatal("超收应拒绝")
+	}
+	if _, err := bill.Receive(ctx, 1, ReceiptReq{StatementNo: no, Amount: d("1"), Method: "BANK", ReceivedOn: "2020-01-01"}); !errors.As(err, &be) {
+		t.Fatal("收款日早于出账日应拒绝")
+	}
+	if r, err := bill.Receive(ctx, 1, ReceiptReq{StatementNo: no, Amount: d("11.99"), Method: "WECHAT", ReceivedOn: today}); err != nil || r.Status != "PAID" {
+		t.Fatalf("收齐 %+v %v", r, err)
+	}
+	if _, err := bill.Receive(ctx, 1, ReceiptReq{StatementNo: no, Amount: d("0.01"), Method: "BANK", ReceivedOn: today}); !errors.As(err, &be) {
+		t.Fatal("已收齐不能再收")
+	}
+	if _, err := bill.Void(ctx, VoidReq{StatementNo: no, Reason: "x"}); !errors.As(err, &be) {
+		t.Fatal("已收款账单不能作废")
+	}
+	// --- 作废未收款账单后可重新出账 ---
+	oct, err := bill.Issue(ctx, 1, StatementReq{OwnerID: 2, Period: "2026-10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bill.Void(ctx, VoidReq{StatementNo: oct.Issued.StatementNo, Reason: "计费口径调整"}); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := bill.Issue(ctx, 1, StatementReq{OwnerID: 2, Period: "2026-10"}); err != nil || again.Issued.StatementNo == oct.Issued.StatementNo {
+		t.Fatalf("作废后应可重新出账 %v", err)
+	}
+
 	// 12 月：批次出清，已计 3 天 < 15 天 → 补 12 天 × 日均 3.996 = 47.95；出库装卸 0.998 × 10 = 9.98
 	dec, err := bill.Build(ctx, StatementReq{OwnerID: 2, Period: "2026-12"})
 	if err != nil {

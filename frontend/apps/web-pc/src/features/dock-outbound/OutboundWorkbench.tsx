@@ -38,7 +38,8 @@ export function OutboundWorkbench() {
 
   const allocate = useMutation({
     mutationFn: async () => {
-      const v = await form.validateFields();
+      const v = await form.validateFields().catch(() => null);
+      if (!v) throw new Error('请完善标红的必填项');
       setMeta({ customer: v.customer_name, plate: v.vehicle_plate, price: v.unit_sale_price ? String(v.unit_sale_price) : undefined });
       return api.post<AllocateResp>('/api/v1/outbound/allocate-fefo', {
         owner_id: v.owner_id, customer_name: v.customer_name, vehicle_plate: v.vehicle_plate,
