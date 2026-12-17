@@ -1,0 +1,41 @@
+# 园区本地私有化一键部署：docker compose --env-file .env up -d
+# .env 需提供 POSTGRES_PASSWORD、JWT_SECRET(>=32 字符)
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: wms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_DB: wms
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../backend/migrations:/docker-entrypoint-initdb.d:ro   # 首次启动按文件名顺序执行 *.up.sql
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "wms"], interval: 5s, retries: 20 }
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+  api:
+    build: ../backend
+    environment: &env
+      DATABASE_URL: postgres://wms:${POSTGRES_PASSWORD}@db:5432/wms?sslmode=disable
+      REDIS_ADDR: redis:6379
+      JWT_SECRET: ${JWT_SECRET:?required}
+      TZ: Asia/Shanghai
+      GIN_MODE: release
+    depends_on: { db: { condition: service_healthy }, redis: { condition: service_started } }
+    restart: unless-stopped
+  worker:
+    build: ../backend
+    command: ["worker"]
+    environment: *env
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+  web:
+    build: ../frontend
+    ports: ["80:80"]
+    depends_on: [api]
+    restart: unless-stopped
+volumes:
+  pgdata:
