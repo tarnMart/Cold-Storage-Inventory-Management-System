@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, App, Button, Card, Col, DatePicker, Descriptions, Empty, Form, Input, InputNumber, Modal, Progress, Row, Select, Space, Table, Tag, Typography } from 'antd';
 import { AuditOutlined, CalculatorOutlined, ClockCircleOutlined, MoneyCollectOutlined, PrinterOutlined, StopOutlined, WalletOutlined } from '@ant-design/icons';
 import { D, sum } from '@cold/shared-core';
-import { auth } from '../../api/client';
+import { can } from '../../api/client';
 import { Kpi } from '../../components/Kpi';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -36,7 +36,7 @@ export function BillingPage() {
   const [st, setSt] = useState<Statement | null>(null);
   const hist = useQuery({ queryKey: ['statements'], queryFn: () => api.get<List<Hist>>('/api/v1/billing/statements'), select: (d) => d.items });
 
-  const isBoss = auth.user()?.role === 'BOSS';
+  const canVoid = can('billing.void'), canRecv = can('billing.receive'), canIssue = can('billing.issue');
   const [recv, setRecv] = useState<Hist | null>(null);
   const [voiding, setVoiding] = useState<Hist | null>(null);
   const [rform] = Form.useForm();
@@ -104,7 +104,7 @@ export function BillingPage() {
         <Card size="small" title={<Space>{st.owner_name} · {st.period}{st.issued ? <Tag color="green">已出账 {st.issued.statement_no}</Tag> : <Tag color="orange">预览</Tag>}</Space>}
           extra={<Space>
             <Button icon={<PrinterOutlined />} onClick={print}>打印</Button>
-            {!st.issued && <Button type="primary" icon={<AuditOutlined />} disabled={periodOpen} loading={issue.isPending} onClick={confirmIssue}>确认出账</Button>}
+            {!st.issued && canIssue && <Button type="primary" icon={<AuditOutlined />} disabled={periodOpen} loading={issue.isPending} onClick={confirmIssue}>确认出账</Button>}
           </Space>}>
           {!st.issued && periodOpen && <Alert type="warning" showIcon style={{ marginBottom: 10 }} message="账期尚未结束：当前金额为截至今日的预估，月末后方可出账。" />}
           {st.issued && <Alert type="success" showIcon style={{ marginBottom: 10 }} message={`出账时间 ${dayjs(st.issued.issued_at).format('YYYY-MM-DD HH:mm')}，以下为出账时固化的明细，不受合同后续调整影响。`} />}
@@ -120,8 +120,8 @@ export function BillingPage() {
               message={<Space split="·"><span>{STATUS[cur.status]?.label}</span><span>已收 {money(cur.paid_amount)} / {money(cur.total_amount)}</span>
                 <span>到期日 {cur.due_date}{cur.overdue_days > 0 && D(cur.outstanding).greaterThan(0) ? `（已逾期 ${cur.overdue_days} 天）` : ''}</span></Space>}
               action={<Space>
-                {D(cur.outstanding).greaterThan(0) && <Button size="small" type="primary" icon={<MoneyCollectOutlined />} onClick={() => openRecv(cur)}>登记收款</Button>}
-                {isBoss && D(cur.paid_amount).isZero() && <Button size="small" danger icon={<StopOutlined />} onClick={() => { vform.resetFields(); setVoiding(cur); }}>作废</Button>}
+                {canRecv && D(cur.outstanding).greaterThan(0) && <Button size="small" type="primary" icon={<MoneyCollectOutlined />} onClick={() => openRecv(cur)}>登记收款</Button>}
+                {canVoid && D(cur.paid_amount).isZero() && <Button size="small" danger icon={<StopOutlined />} onClick={() => { vform.resetFields(); setVoiding(cur); }}>作废</Button>}
               </Space>}
               description={receipts.data?.length ? <Table<Receipt> size="small" rowKey="receipt_no" pagination={false} dataSource={receipts.data} style={{ marginTop: 6 }} columns={[
                 { title: '收款日', dataIndex: 'received_on' }, { title: '方式', dataIndex: 'method', render: (v) => METHOD[v] ?? v },
@@ -151,7 +151,7 @@ export function BillingPage() {
             { title: '状态', dataIndex: 'status', render: (v, h) => <Space size={4}><Tag color={STATUS[v]?.color}>{STATUS[v]?.label ?? v}</Tag>
                 {h.overdue_days > 0 && D(h.outstanding).greaterThan(0) && v !== 'VOID' && <Tag color="red" bordered={false}>逾期 {h.overdue_days} 天</Tag>}</Space> },
             { title: '到期日', dataIndex: 'due_date' }, { title: '出账时间', dataIndex: 'issued_at', render: (v) => dayjs(v).format('YYYY-MM-DD') },
-            { title: '', width: 90, render: (_, h) => h.status !== 'VOID' && D(h.outstanding).greaterThan(0)
+            { title: '', width: 90, render: (_, h) => canRecv && h.status !== 'VOID' && D(h.outstanding).greaterThan(0)
                 ? <Button size="small" type="link" icon={<MoneyCollectOutlined />} onClick={(e) => { e.stopPropagation(); openRecv(h); }}>收款</Button> : null },
           ]} />
       </Card>

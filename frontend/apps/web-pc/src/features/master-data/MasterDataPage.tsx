@@ -5,7 +5,7 @@ import {
 import { AppstoreAddOutlined, EditOutlined, LockOutlined, PlusOutlined, SearchOutlined, UnlockOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { TEMP_ZONES } from '@cold/shared-core';
-import { api, auth, type List } from '../../api/client';
+import { api, can, type List } from '../../api/client';
 import { useLocations, useOwners, useSave, useSkus } from '../../api/hooks';
 import type { Location, Owner, Room, Sku } from '../../api/types';
 import { PageHead } from '../../components/PageHead';
@@ -344,19 +344,19 @@ function OwnersTab({ canEdit }: { canEdit: boolean }) {
 }
 
 export function MasterDataPage() {
-  const role = auth.user()?.role;
-  const boss = role === 'BOSS';
+  const canWh = can('master.warehouse'), canSku = can('master.sku'), canOwner = can('master.owner'), canDev = can('master.device');
+  const anyEdit = canWh || canSku || canOwner || canDev;
   return (
     <div className="page">
       <PageHead title="基础资料" sub="冷间温区、库位拓扑、双单位商品、货主计费合同" />
-      {!boss && <Alert type="info" showIcon message={role === 'FINANCE' ? '财务可维护货主计费合同，其余资料只读' : '当前角色只读'} />}
+      {!anyEdit && <Alert type="info" showIcon message="当前角色只读；需要维护请联系管理员分配「基础资料」权限" />}
       <Card size="small">
         <Tabs items={[
-          { key: 'rooms', label: '冷间', children: <RoomsTab canEdit={boss} /> },
-          { key: 'locs', label: '库位', children: <LocationsTab canEdit={boss} /> },
-          { key: 'skus', label: '商品', children: <SkusTab canEdit={boss} /> },
-          { key: 'owners', label: '货主与合同', children: <OwnersTab canEdit={boss || role === 'FINANCE'} /> },
-          ...(boss ? [{ key: 'devices', label: 'IoT 设备', children: <DevicesTab /> }] : []),
+          { key: 'rooms', label: '冷间', children: <RoomsTab canEdit={canWh} /> },
+          { key: 'locs', label: '库位', children: <LocationsTab canEdit={canWh} /> },
+          { key: 'skus', label: '商品', children: <SkusTab canEdit={canSku} /> },
+          { key: 'owners', label: '货主与合同', children: <OwnersTab canEdit={canOwner} /> },
+          ...(canDev ? [{ key: 'devices', label: 'IoT 设备', children: <DevicesTab /> }] : []),
         ]} />
       </Card>
     </div>

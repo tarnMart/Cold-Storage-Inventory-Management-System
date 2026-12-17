@@ -4,7 +4,7 @@ import { AlertOutlined, CheckCircleOutlined, ClockCircleOutlined, DisconnectOutl
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { TEMP_ZONES } from '@cold/shared-core';
-import { api, auth, type List } from '../../api/client';
+import { api, can, type List } from '../../api/client';
 import { PageHead } from '../../components/PageHead';
 import { EChart, echarts, type EOption } from '../../components/EChart';
 import { ZONE_COLOR } from '../../theme';
@@ -50,8 +50,7 @@ function RoomCard({ r, active, onClick }: { r: IoTRoom; active: boolean; onClick
 export function IoTPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
-  const role = auth.user()?.role ?? '';
-  const canAck = role === 'BOSS' || role === 'KEEPER';
+  const canAck = can('iot.ack');
   const rooms = useIoTRooms();
   const active = useActiveAlarms();
   const [roomId, setRoomId] = useState<number>();

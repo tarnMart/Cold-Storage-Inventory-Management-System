@@ -13,7 +13,7 @@ PC-First 冷库管理网站：件重双控、月台地磅直连、FEFO 出库、
 | 3PL 月结 | ✅ 零租按日按吨 + 最低起租补差、包托月租 + 超仓、包面积、装卸费；预览 → 账期结束后确认出账，明细固化，防重复出账、防装卸费重复计费 |
 | 库内作业 | ✅ 整托移库（温区校验、锁定托禁止）、盘点差异调整（必填原因，0 件即 0 重） |
 | 打印 | ✅ 本地打印桥 `cmd/print-bridge`（TSPL 托盘标，网口/USB，UTF-8→GBK，来源白名单）；拣货单、送货单、对账单浏览器打印模板 |
-| 账号权限 | ✅ 用户与角色管理（老板/财务/磅房文员/库管员），菜单按角色裁剪，接口按角色强制鉴权 |
+| 账号权限 | ✅ 可配置 RBAC：24 个权限点（按模块分组）、自定义角色、角色权限勾选矩阵；内置老板（超级管理员，全部权限不可改）/ 财务 / 磅房文员 / 库管员；菜单、按钮、路由、接口统一按权限点控制；停用与改角色 10 秒内生效；防越权（只能授予自己有的权限、不能改自己的角色、保留最后一个管理员）；超温收货须有权限人现场账号密码授权并留痕；本人改密 |
 | V1.5 经营分析 | ✅ 自营批次真实净利（收入 − 采购 − 库租电费分摊 − 装卸费，在库按近 7 日成交价盯市）、干耗隐性折损与异常、压货保本 ≤15 天预警；冷间 2D 库位热力图（占用/库龄/效期/货主）；对账单分次收款、30 天账期逾期、未收款作废重出 |
 | V2.0 温控能耗 | ✅ 温湿度门磁 / 智能电表接入（设备令牌、批量幂等上报、迟到数据）；超温/低温（容差 + 持续时长 + 回差）、门未关、设备离线告警，温度告警须写处置说明，企业微信推送；电表累计读数 → 峰谷分时日电费（跨零点/断档不丢电量、换表识别）→ 两级分摊；开门温升冲击、单吨日制冷电耗；边缘采集端 `cmd/iot-collector`（落盘缓存、断网续传） |
 | 正式 Beta 前 | ⬜ 一家真实冷库试点：验证现场地磅仪表协议、条码机字库、网络环境 ⬜ 按试点反馈修正作业细节 |
@@ -31,8 +31,9 @@ backend/                Go 1.26 + Gin + pgx/v5 + shopspring/decimal
   internal/iotsim       冷间温湿度/功率物理模型（仿真与采集端模拟驱动共用）
   internal/domain       纯业务规则（零 IO，全部单测覆盖）
   internal/service      事务层：行锁 → 规则 → 改余额 → 写流水
-  internal/middleware   JWT、角色、X-Idempotency-Key 幂等
-  migrations/           0001 文档 DDL；0002 补充表与防护；0003 对账单；0004 应收；0005 IoT；seed/ 演示数据（勿用于生产）；down/ 回滚
+  internal/middleware   JWT、权限点鉴权、X-Idempotency-Key 幂等
+  internal/rbac         权限点目录、内置角色、角色/用户权限缓存
+  migrations/           0001 文档 DDL；0002 补充表与防护；0003 对账单；0004 应收；0005 IoT；0006 角色权限；seed/ 演示数据（勿用于生产）；down/ 回滚
 frontend/               npm workspaces
   packages/shared-core  decimal.js 双单位计算、地磅帧解析、扫码枪识别（零 DOM，可复用到 PDA）
   apps/web-pc           React 19 + AntD 5 紧凑模式 + AG Grid 33 + TanStack Query 5 + Zustand 5
@@ -59,8 +60,8 @@ deploy/docker-compose.yml  TimescaleDB(PG16) + Redis + api + worker + nginx 园�
 | 温控告警 | `GET /api/v1/iot/{rooms,series,alarms}`、`POST /iot/alarm/ack` · 温控与能耗、顶栏告警铃 | 超出设定区间 + 容差且持续 N 分钟才告警（起点回溯到首次超限），回到设定区间才恢复；门开超时；设备超过离线判定时长无新读数（探头 10、电表 35 分钟）；同冷间同类告警不重叠 |
 | 电表电费 | `worker` · `GET /api/v1/iot/{energy,tariff}` | 相邻读数电量按时间摊入每小时再乘峰谷电价；读数回退视为换表；手工电费单（MANUAL）优先不覆盖；独立表冷间直取，其余走总表按容积×权重分摊 |
 | IoT 设备 | `GET/POST /api/v1/master/devices`、`/devices/rotate-token` · 基础资料 | 仅老板；令牌只显示一次，库里只存 SHA-256 |
-| 用户 | `GET/POST /api/v1/sys/users` | 仅老板；不能停用自己；密码 ≥ 8 位 bcrypt |
-| 防护 | — | 全接口 JWT + 角色；过账接口强制幂等键（短锁 + 结果落库重放）；`inv_ledger` 数据库触发器禁止 UPDATE/DELETE；CHECK 零负库存 |
+| 用户与权限 | `GET/POST /api/v1/sys/users`、`GET /sys/permissions`、`GET/POST /sys/roles`、`POST /sys/roles/delete`、`GET /auth/me`、`POST /auth/password` | 每次请求按库里用户状态与角色鉴权（10 秒缓存，变更即失效）；非管理员只能授予/分配自己拥有的权限；内置角色不可删，有用户的角色不可删；不能停用自己、不能降级最后一个超级管理员；密码 ≥ 8 位 bcrypt |
+| 防护 | — | 全接口 JWT + 权限点；过账接口强制幂等键（短锁 + 结果落库重放）；`inv_ledger` 数据库触发器禁止 UPDATE/DELETE；CHECK 零负库存 |
 | 外设 | `src/hardware/` | Web Serial 地磅（通用 ASCII / ST-US 标志 / XK3190 逆序帧，字符串精度）、键盘楔扫码枪(<30ms)、TSPL 托盘标打印桥（不可用时降级浏览器打印） |
 
 ## 对原文档的修正与补充

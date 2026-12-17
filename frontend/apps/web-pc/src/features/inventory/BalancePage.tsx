@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { kgToTon, sum } from '@cold/shared-core';
 import { api, type List } from '../../api/client';
 import { useLocations, useOwners, useSave } from '../../api/hooks';
-import { auth } from '../../api/client';
+import { can  } from '../../api/client';
 import { PageHead } from '../../components/PageHead';
 import { Kpi } from '../../components/Kpi';
 import { gridTheme } from '../../theme';
@@ -23,7 +23,7 @@ export function BalancePage() {
   const { data: owners } = useOwners();
   const { data, refetch, isFetching } = useQuery({ queryKey: ['balances', ownerId], queryFn: () => api.get<List<Row>>(`/api/v1/inventory/balances?owner_id=${ownerId}`), select: (d) => d.items });
   const [grid, setGrid] = useState<{ exportDataAsCsv: (p?: object) => void } | null>(null);
-  const canOperate = ['BOSS', 'KEEPER', 'DOCK_CLERK'].includes(auth.user()?.role ?? '');
+  const canMove = can('inventory.move'), canCount = can('inventory.adjust'), canOperate = canMove || canCount;
   const { data: locations } = useLocations();
   const [action, setAction] = useState<{ kind: 'move' | 'count'; row: Row } | null>(null);
   const [form] = Form.useForm();
@@ -63,8 +63,8 @@ export function BalancePage() {
     ...(canOperate ? [{ headerName: '库内作业', colId: 'ops', width: 130, pinned: 'right' as const, sortable: false,
       cellRenderer: (p: { data?: Row; node: { rowPinned?: string } }) => (p.node.rowPinned || !p.data ? null : (
         <Space size={0}>
-          <Button size="small" type="link" icon={<SwapOutlined />} disabled={p.data.locked_qty > 0} onClick={() => openAction('move', p.data!)}>移库</Button>
-          <Button size="small" type="link" icon={<CountOutlined />} disabled={p.data.locked_qty > 0} onClick={() => openAction('count', p.data!)}>盘点</Button>
+          {canMove && <Button size="small" type="link" icon={<SwapOutlined />} disabled={p.data.locked_qty > 0} onClick={() => openAction('move', p.data!)}>移库</Button>}
+          {canCount && <Button size="small" type="link" icon={<CountOutlined />} disabled={p.data.locked_qty > 0} onClick={() => openAction('count', p.data!)}>盘点</Button>}
         </Space>)) }] : []),
   ], [canOperate]); // eslint-disable-line react-hooks/exhaustive-deps
 

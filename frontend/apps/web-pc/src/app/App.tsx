@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
-import { App as AntApp, Avatar, Badge, ConfigProvider, Dropdown, Layout, Menu, Space, Tooltip, type MenuProps } from 'antd';
+import { App as AntApp, Avatar, Badge, Button, ConfigProvider, Dropdown, Layout, Menu, Result, Space, Tooltip, type MenuProps } from 'antd';
 import {
   AuditOutlined, DashboardOutlined, DatabaseOutlined, ExportOutlined, ImportOutlined, LogoutOutlined,
-  AccountBookOutlined, BellOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
+  AccountBookOutlined, BellOutlined, KeyOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import zhCN from 'antd/locale/zh_CN';
 import 'dayjs/locale/zh-cn';
 import dayjs from 'dayjs';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AllCommunityModule, ModuleRegistry } from 'ag-grid-community';
-import { auth } from '../api/client';
+import { api, auth } from '../api/client';
 import { antdTheme } from '../theme';
 import '../theme/global.css';
 import { Login } from './Login';
@@ -26,23 +26,20 @@ import { IoTPage } from '../features/iot/IoTPage';
 import { useActiveAlarms } from '../features/iot/api';
 import { MasterDataPage } from '../features/master-data/MasterDataPage';
 import { BillingPage } from '../features/billing/BillingPage';
-import { ROLES, UsersPage } from '../features/system/UsersPage';
+import { UsersPage } from '../features/system/UsersPage';
+import { ChangePassword } from '../features/system/ChangePassword';
+import { canRoute, homePath } from './access';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 dayjs.locale('zh-cn');
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, retry: 1, refetchOnWindowFocus: false } } });
 
 
-// 菜单按角色可见（后端接口另有强制鉴权，这里只是减少无权入口）
-const ALL = ['BOSS', 'FINANCE', 'DOCK_CLERK', 'KEEPER'];
-const ACCESS: Record<string, string[]> = {
-  '/dashboard': ALL, '/inbound': ['BOSS', 'DOCK_CLERK'], '/outbound': ['BOSS', 'DOCK_CLERK'], '/init': ['BOSS', 'DOCK_CLERK'],
-  '/inventory': ALL, '/heatmap': ALL, '/iot': ALL, '/audit': ['BOSS', 'FINANCE'], '/profit': ['BOSS', 'FINANCE'], '/billing': ['BOSS', 'FINANCE'], '/master': ALL, '/users': ['BOSS'],
-};
+// 菜单按权限点裁剪（后端接口另有强制鉴权，这里只是减少无权入口）
 type MenuItem = { key?: string; icon?: React.ReactNode; label: string; type?: 'group'; children?: MenuItem[] };
-const filterMenu = (items: MenuItem[], role: string): MenuItem[] => items
-  .map((i) => (i.children ? { ...i, children: filterMenu(i.children, role) } : i))
-  .filter((i) => (i.children ? i.children.length > 0 : ACCESS[i.key!]?.includes(role)));
+const filterMenu = (items: MenuItem[]): MenuItem[] => items
+  .map((i) => (i.children ? { ...i, children: filterMenu(i.children) } : i))
+  .filter((i) => (i.children ? i.children.length > 0 : canRoute(i.key!)));
 
 const MENU: MenuItem[] = [
   { key: '/dashboard', icon: <DashboardOutlined />, label: '经营驾驶舱' },
@@ -63,7 +60,7 @@ const MENU: MenuItem[] = [
   ] },
   { type: 'group' as const, label: '系统', children: [
     { key: '/master', icon: <SettingOutlined />, label: '基础资料' },
-    { key: '/users', icon: <TeamOutlined />, label: '用户与角色' },
+    { key: '/users', icon: <TeamOutlined />, label: '用户与权限' },
   ] },
 ];
 
@@ -94,46 +91,54 @@ function Shell() {
   const [collapsed, setCollapsed] = useState(false);
   const user = auth.user();
   const dark = loc.pathname === '/dashboard';
+  const [pwOpen, setPwOpen] = useState(false);
+  // 权限以服务端为准：每分钟刷新一次，管理员调整角色后无需重新登录
+  useQuery({ queryKey: ['me'], enabled: !!auth.token, refetchInterval: 60_000,
+    queryFn: async () => { const m = await api.get<{ display_name: string; role: string; role_name: string; permissions: string[] }>('/api/v1/auth/me'); auth.setMe(m); return m; } });
   if (!auth.token) return <Navigate to="/login" replace />;
+  const guard = (path: string, el: React.ReactNode) => (canRoute(path) ? el
+    : <Result status="403" title="没有访问权限" subTitle={`当前角色「${user?.roleName ?? user?.role}」未分配该功能，请联系管理员在「用户与权限」中调整。`}
+      extra={<Button type="primary" onClick={() => nav('/')}>返回首页</Button>} />);
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Layout.Sider width={200} collapsible collapsed={collapsed} onCollapse={setCollapsed} style={{ position: 'sticky', top: 0, height: '100vh' }}>
         <div className="brand">
           <span className="brand-logo">❄</span>{!collapsed && <div><div className="brand-name">冷链智控</div><div className="brand-sub">COLD-CHAIN WMS</div></div>}
         </div>
-        <Menu theme="dark" mode="inline" selectedKeys={[loc.pathname]} items={filterMenu(MENU, user?.role ?? '') as MenuProps['items']} onClick={(e) => nav(e.key)} />
+        <Menu theme="dark" mode="inline" selectedKeys={[loc.pathname]} items={filterMenu(MENU) as MenuProps['items']} onClick={(e) => nav(e.key)} />
       </Layout.Sider>
       <Layout>
         <Layout.Header className={`app-header${dark ? ' dark' : ''}`}>
           <Space size={14}><span className="park">演示冷库园区</span><Clock /></Space>
           <Space size={16}>
-            <AlarmBell />
+            {canRoute('/iot') && <AlarmBell />}
             <ScaleStatusPill />
-            <Dropdown menu={{ items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => { auth.clear(); nav('/login'); } }] }}>
+            <Dropdown menu={{ items: [{ key: 'pw', icon: <KeyOutlined />, label: '修改密码', onClick: () => setPwOpen(true) }, { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => { auth.clear(); qc.clear(); nav('/login'); } }] }}>
               <Space style={{ cursor: 'pointer' }}>
                 <Avatar size="small" icon={<UserOutlined />} style={{ background: '#1062d6' }} />
-                <span>{user?.name}</span><span style={{ color: '#94a3b8', fontSize: 12 }}>{ROLES[user?.role ?? '']?.label ?? user?.role}</span>
+                <span>{user?.name}</span><span style={{ color: '#94a3b8', fontSize: 12 }}>{user?.roleName ?? user?.role}</span>
               </Space>
             </Dropdown>
           </Space>
         </Layout.Header>
         <Layout.Content style={{ padding: 16 }} className={dark ? 'content-dark' : 'content-light'} key={loc.pathname}>
           <Routes>
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/inbound" element={<InboundWorkbench />} />
-            <Route path="/outbound" element={<OutboundWorkbench />} />
-            <Route path="/init" element={<InboundWorkbench key="init" initMode />} />
-            <Route path="/inventory" element={<BalancePage />} />
-            <Route path="/heatmap" element={<HeatmapPage />} />
-            <Route path="/iot" element={<IoTPage />} />
-            <Route path="/audit" element={<ScaleAuditPage />} />
-            <Route path="/profit" element={<ProfitPage />} />
+            <Route path="/dashboard" element={guard('/dashboard', <Dashboard />)} />
+            <Route path="/inbound" element={guard('/inbound', <InboundWorkbench />)} />
+            <Route path="/outbound" element={guard('/outbound', <OutboundWorkbench />)} />
+            <Route path="/init" element={guard('/init', <InboundWorkbench key="init" initMode />)} />
+            <Route path="/inventory" element={guard('/inventory', <BalancePage />)} />
+            <Route path="/heatmap" element={guard('/heatmap', <HeatmapPage />)} />
+            <Route path="/iot" element={guard('/iot', <IoTPage />)} />
+            <Route path="/audit" element={guard('/audit', <ScaleAuditPage />)} />
+            <Route path="/profit" element={guard('/profit', <ProfitPage />)} />
             <Route path="/master" element={<MasterDataPage />} />
-            <Route path="/billing" element={<BillingPage />} />
-            <Route path="/users" element={<UsersPage />} />
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/billing" element={guard('/billing', <BillingPage />)} />
+            <Route path="/users" element={guard('/users', <UsersPage />)} />
+            <Route path="*" element={<Navigate to={homePath()} replace />} />
           </Routes>
         </Layout.Content>
+        <ChangePassword open={pwOpen} onClose={() => setPwOpen(false)} />
       </Layout>
     </Layout>
   );

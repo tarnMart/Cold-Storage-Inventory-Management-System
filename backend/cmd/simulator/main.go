@@ -24,6 +24,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/tarnMart/cold-chain-wms/backend/internal/config"
+	"github.com/tarnMart/cold-chain-wms/backend/internal/rbac"
 	"github.com/tarnMart/cold-chain-wms/backend/internal/service"
 )
 
@@ -91,14 +92,16 @@ func main() {
 	}
 	defer db.Close()
 
+	store := rbac.NewStore(db)
 	s := &sim{db: db, rnd: rand.New(rand.NewPCG(*seed, *seed^0x9e3779b97f4a7c15)), stats: map[string]float64{},
-		inv: &service.InventoryService{DB: db}, ms: &service.MasterService{DB: db},
+		inv: &service.InventoryService{DB: db, RBAC: store}, ms: &service.MasterService{DB: db, RBAC: store},
 		snap: &service.SnapshotService{DB: db}, bill: &service.BillingService{DB: db}}
 	s.endDay = end
 	s.at = start.Add(5 * time.Hour)
 	s.ctx = service.WithClock(bg, func() time.Time { return s.at })
 
 	must(s.resetDB(bg))
+	must(store.Reload(bg))
 	must(s.buildMaster())
 	s.setupIoT(start)
 	log.Printf("仿真 %s → %s（%d 天），种子 %d", start.Format("2006-01-02"), end.Format("2006-01-02"), *days, *seed)
@@ -358,6 +361,9 @@ func (s *sim) inbound(day time.Time) {
 	r := service.InboundReq{OwnerID: sk.owner, SkuID: sk.id, OrderNo: fmt.Sprintf("IN%s-%03d", day.Format("0102"), int(s.stats["入库车次"])+1),
 		SupplierName: "仿真供应商", ProdDate: prod.Format("2006-01-02"), CarriageTempC: s.norm(-15, 2), CargoCenterTempC: math.Round(center*10) / 10,
 		UnitPurchaseCost: d(sk.cost), SupervisorApproved: warm, Lines: lines}
+	if warm {
+		r.ApproverUsername, r.ApproverPassword = "boss", "admin123" // 磅房无超温授权权限，老板现场授权
+	}
 	resp, err := s.inv.ReceivePutaway(s.ctx, op, r)
 	if err != nil {
 		s.warn("入库失败 %s %s: %v", day.Format("01-02"), sk.code, err)

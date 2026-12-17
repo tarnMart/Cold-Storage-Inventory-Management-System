@@ -14,6 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/tarnMart/cold-chain-wms/backend/internal/domain"
+	"github.com/tarnMart/cold-chain-wms/backend/internal/rbac"
 )
 
 // BizError 是可直接返回给前端的业务错误 (HTTP 422)。
@@ -22,7 +23,10 @@ type BizError struct{ Msg string }
 func (e *BizError) Error() string       { return e.Msg }
 func biz(format string, a ...any) error { return &BizError{fmt.Sprintf(format, a...)} }
 
-type InventoryService struct{ DB *pgxpool.Pool }
+type InventoryService struct {
+	DB   *pgxpool.Pool
+	RBAC *rbac.Store // 超温收货授权校验
+}
 
 func newNo(prefix string) string { return newNoAt(prefix, time.Now()) }
 
@@ -88,9 +92,12 @@ type InboundReq struct {
 	QuarantineCertNo   string          `json:"quarantine_cert_no"`
 	UnitPurchaseCost   decimal.Decimal `json:"unit_purchase_cost"`
 	SupervisorApproved bool            `json:"supervisor_approved"`
-	IsInitInventory    bool            `json:"is_init_inventory"` // 期初赋码通道
-	InboundDate        string          `json:"inbound_date"`      // 期初可填预估入库日
-	Lines              []InboundLine   `json:"lines"`
+	// 超温收货授权：操作人本人有 inbound.temp_override 权限即可；否则须现场由有权限的主管输入账号密码
+	ApproverUsername string        `json:"approver_username"`
+	ApproverPassword string        `json:"approver_password"`
+	IsInitInventory  bool          `json:"is_init_inventory"` // 期初赋码通道
+	InboundDate      string        `json:"inbound_date"`      // 期初可填预估入库日
+	Lines            []InboundLine `json:"lines"`
 }
 
 type InboundLineResult struct {
@@ -104,6 +111,20 @@ type InboundResp struct {
 	BatchNo string              `json:"batch_no"`
 	ExpDate string              `json:"exp_date"`
 	Lines   []InboundLineResult `json:"lines"`
+}
+
+func (s *InventoryService) approveTempOverride(ctx context.Context, tx pgx.Tx, operatorID int64, r InboundReq) (int64, error) {
+	var role string
+	if err := tx.QueryRow(ctx, `SELECT role FROM sys_user WHERE id=$1`, operatorID).Scan(&role); err != nil {
+		return 0, err
+	}
+	if s.RBAC != nil && s.RBAC.Has(role, "inbound.temp_override") {
+		return operatorID, nil
+	}
+	if r.ApproverUsername == "" {
+		return 0, biz("你没有超温收货授权，请主管现场输入账号密码授权")
+	}
+	return verifyApprover(ctx, tx, s.RBAC, r.ApproverUsername, r.ApproverPassword, "inbound.temp_override")
 }
 
 func (s *InventoryService) ReceivePutaway(ctx context.Context, operatorID int64, r InboundReq) (*InboundResp, error) {
@@ -134,8 +155,16 @@ func (s *InventoryService) ReceivePutaway(ctx context.Context, operatorID int64,
 		} else if err != nil {
 			return err
 		}
-		if !r.IsInitInventory && domain.CenterTempAlarm(zone, r.CargoCenterTempC) && !r.SupervisorApproved {
-			return biz("商品中心温度 %.1f℃ 超标，需主管授权后收货", r.CargoCenterTempC)
+		var overrideBy *int64
+		if !r.IsInitInventory && domain.CenterTempAlarm(zone, r.CargoCenterTempC) {
+			if !r.SupervisorApproved {
+				return biz("商品中心温度 %.1f℃ 超标，需主管授权后收货", r.CargoCenterTempC)
+			}
+			id, err := s.approveTempOverride(ctx, tx, operatorID, r)
+			if err != nil {
+				return err
+			}
+			overrideBy = &id
 		}
 		exp := prod.AddDate(0, 0, shelf)
 		resp.ExpDate = exp.Format("2006-01-02")
@@ -154,10 +183,10 @@ func (s *InventoryService) ReceivePutaway(ctx context.Context, operatorID int64,
 		var batchID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO inv_batch (batch_no, owner_id, sku_id, supplier_name, inbound_order_no,
 			prod_date, exp_date, inbound_date, carriage_temp_c, cargo_center_temp_c, quarantine_cert_no,
-			unit_purchase_cost, init_qty, init_weight_kg)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+			unit_purchase_cost, init_qty, init_weight_kg, temp_override_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
 			resp.BatchNo, r.OwnerID, r.SkuID, r.SupplierName, r.OrderNo, prod, exp, inDate,
-			r.CarriageTempC, r.CargoCenterTempC, r.QuarantineCertNo, r.UnitPurchaseCost, totalQty, totalNet).Scan(&batchID); err != nil {
+			r.CarriageTempC, r.CargoCenterTempC, r.QuarantineCertNo, r.UnitPurchaseCost, totalQty, totalNet, overrideBy).Scan(&batchID); err != nil {
 			return err
 		}
 

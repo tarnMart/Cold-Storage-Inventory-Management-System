@@ -8,7 +8,7 @@ import { CheckCircleOutlined, DeleteOutlined, PlusOutlined, PrinterOutlined, War
 import { D, isNumeric, deviationPct, exceedsTolerance, kgToTon, netWeight, sum, TEMP_ZONES } from '@cold/shared-core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { api, newIdemKey } from '../../api/client';
+import { api, newIdemKey, can } from '../../api/client';
 import { useActiveSkus, useLocations, useOwners } from '../../api/hooks';
 import type { InboundResp } from '../../api/types';
 import { useDock } from '../../stores/dock';
@@ -140,6 +140,7 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
         inbound_date: v.inbound_date?.format('YYYY-MM-DD'),
         unit_purchase_cost: String(v.unit_purchase_cost ?? 0),
         supervisor_approved: !!v.supervisor_approved,
+        approver_username: v.approver_username ?? '', approver_password: v.approver_password ?? '',
         lines: filled.map((r) => ({
           location_id: locMap.get(r.loc_code!), lpn_code: r.lpn_code, qty: Number(r.qty), gross_kg: r.gross_kg, pallet_tare_kg: r.pallet_tare_kg || '0',
           weight_source: r.weight_source ?? 'MANUAL_INPUT', raw_scale_kg: r.raw_scale_kg ?? null, manual_reason: r.manual_reason ?? '',
@@ -158,7 +159,10 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
     onError: (e: Error) => { message.error(e.message); },
   });
 
-  const reset = () => { setResult(null); setRows([blank(), blank(), blank(), blank()]); form.resetFields(['order_no', 'carriage_temp_c', 'cargo_center_temp_c', 'supervisor_approved']); };
+  // 本人有超温收货授权权限可直接勾选；否则须主管现场输入账号密码（服务端校验并留痕）
+  const selfApprove = can('inbound.temp_override');
+  const approving = Form.useWatch('supervisor_approved', form);
+  const reset = () => { setResult(null); setRows([blank(), blank(), blank(), blank()]); form.resetFields(['order_no', 'carriage_temp_c', 'cargo_center_temp_c', 'supervisor_approved', 'approver_username', 'approver_password']); };
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.ctrlKey && e.key === 'Enter' && !submit.isPending) { e.preventDefault(); submit.mutate(); } };
@@ -196,7 +200,12 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
                       validateStatus={tempAlarm ? 'warning' : undefined} help={tempAlarm ? '超出收货标准，需主管授权' : undefined}><InputNumber addonAfter="℃" style={{ width: '100%' }} /></Form.Item></Col>
                     <Col span={5}><Form.Item name="quarantine_cert_no" label="动检证/报关单号"><Input /></Form.Item></Col>
                     <Col span={4}><Form.Item name="supplier_name" label="供应商"><Input /></Form.Item></Col>
-                    {tempAlarm && <Col span={5}><Form.Item name="supervisor_approved" label="质检异常" valuePropName="checked"><Checkbox>主管已授权收货</Checkbox></Form.Item></Col>}
+                    {tempAlarm && <Col span={5}><Form.Item name="supervisor_approved" label="质检异常" valuePropName="checked">
+                      <Checkbox>{selfApprove ? '本人授权收货' : '主管现场授权'}</Checkbox></Form.Item></Col>}
+                    {tempAlarm && approving && !selfApprove && <>
+                      <Col span={5}><Form.Item name="approver_username" label="授权主管账号" rules={[{ required: true, message: '请主管输入账号' }]}><Input autoComplete="off" /></Form.Item></Col>
+                      <Col span={5}><Form.Item name="approver_password" label="授权主管密码" rules={[{ required: true, message: '请主管输入密码' }]}><Input.Password autoComplete="new-password" /></Form.Item></Col>
+                    </>}
                   </>)}
                 </Row>
               </Form>

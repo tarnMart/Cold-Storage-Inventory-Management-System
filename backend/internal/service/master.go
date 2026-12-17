@@ -9,12 +9,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/shopspring/decimal"
+	"github.com/tarnMart/cold-chain-wms/backend/internal/rbac"
 	"golang.org/x/crypto/bcrypt"
 )
 
 // MasterService 基础资料维护。所有写操作做业务校验并把唯一键冲突翻译成可读错误。
-type MasterService struct{ DB *pgxpool.Pool }
+type MasterService struct {
+	DB   *pgxpool.Pool
+	RBAC *rbac.Store // 用户角色校验与缓存失效；为空时只校验角色存在
+}
 
 var validZones = map[string]bool{"DEEP_FREEZE": true, "FROZEN": true, "CHILLED": true, "STAGING": true}
 var validBilling = map[string]bool{"DAILY_WEIGHT": true, "FIXED_PALLET": true, "FIXED_AREA": true}
@@ -365,8 +370,6 @@ func (s *MasterService) SaveOwner(ctx context.Context, r OwnerReq) (map[string]a
 
 // ---------- 用户 ----------
 
-var validRoles = map[string]bool{"BOSS": true, "FINANCE": true, "DOCK_CLERK": true, "KEEPER": true}
-
 type UserReq struct {
 	ID          int64  `json:"id"`
 	Username    string `json:"username"`
@@ -380,14 +383,48 @@ func (s *MasterService) SaveUser(ctx context.Context, actorID int64, r UserReq) 
 	if err := required(map[string]string{"账号": r.Username, "姓名": r.DisplayName}); err != nil {
 		return nil, err
 	}
-	if !validRoles[r.Role] {
-		return nil, biz("角色非法")
-	}
 	if r.Status == 0 {
 		r.Status = 1
 	}
-	if r.ID == actorID && (r.Status != 1 || r.Role != "BOSS") {
-		return nil, biz("不能停用自己或修改自己的管理员角色")
+	var roleAdmin bool
+	if err := s.DB.QueryRow(ctx, `SELECT is_admin FROM sys_role WHERE code=$1`, r.Role).Scan(&roleAdmin); err != nil {
+		return nil, biz("角色不存在")
+	}
+	var actorRole, curRole string
+	_ = s.DB.QueryRow(ctx, `SELECT role FROM sys_user WHERE id=$1`, actorID).Scan(&actorRole)
+	if r.ID != 0 {
+		_ = s.DB.QueryRow(ctx, `SELECT role FROM sys_user WHERE id=$1`, r.ID).Scan(&curRole)
+	}
+	if r.ID == actorID && (r.Status != 1 || r.Role != curRole) {
+		return nil, biz("不能停用自己或修改自己的角色")
+	}
+	if s.RBAC != nil && !s.RBAC.IsAdmin(actorRole) {
+		// 防越权：非管理员不能把人设为（或改动）权限超过自己的角色
+		for _, role := range []string{r.Role, curRole} {
+			if role == "" {
+				continue
+			}
+			if s.RBAC.IsAdmin(role) {
+				return nil, biz("只有超级管理员可以分配或调整超级管理员账号")
+			}
+			for _, p := range s.RBAC.Perms(role) {
+				if !s.RBAC.Has(actorRole, p) {
+					return nil, biz("角色「%s」含有你没有的权限（%s），不能分配", s.RBAC.RoleName(role), permLabel(p))
+				}
+			}
+		}
+	}
+	if r.ID != 0 && (r.Status != 1 || !roleAdmin) {
+		// 至少保留一个启用的超级管理员
+		var others int
+		if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM sys_user u JOIN sys_role ro ON ro.code=u.role WHERE ro.is_admin AND u.status=1 AND u.id<>$1`, r.ID).Scan(&others); err != nil {
+			return nil, err
+		}
+		var wasAdmin bool
+		_ = s.DB.QueryRow(ctx, `SELECT ro.is_admin FROM sys_user u JOIN sys_role ro ON ro.code=u.role WHERE u.id=$1 AND u.status=1`, r.ID).Scan(&wasAdmin)
+		if wasAdmin && others == 0 {
+			return nil, biz("这是最后一个启用的超级管理员，不能停用或降级")
+		}
 	}
 	if r.Password != "" && len(r.Password) < 8 {
 		return nil, biz("密码至少 8 位")
@@ -407,11 +444,18 @@ func (s *MasterService) SaveUser(ctx context.Context, actorID int64, r UserReq) 
 		err = s.DB.QueryRow(ctx, `INSERT INTO sys_user (username, display_name, password_hash, role, status) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
 			r.Username, r.DisplayName, string(hash), r.Role, r.Status).Scan(&r.ID)
 	} else {
-		_, err = s.DB.Exec(ctx, `UPDATE sys_user SET username=$2, display_name=$3, role=$4, status=$5,
+		var tag pgconn.CommandTag
+		tag, err = s.DB.Exec(ctx, `UPDATE sys_user SET username=$2, display_name=$3, role=$4, status=$5,
 			password_hash=COALESCE(NULLIF($6,''), password_hash) WHERE id=$1`, r.ID, r.Username, r.DisplayName, r.Role, r.Status, string(hash))
+		if err == nil && tag.RowsAffected() == 0 {
+			return nil, biz("用户不存在")
+		}
 	}
 	if err != nil {
 		return nil, dbErr(err, "账号")
+	}
+	if s.RBAC != nil {
+		s.RBAC.InvalidateUser(r.ID)
 	}
 	return map[string]any{"id": r.ID}, nil
 }

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -10,6 +11,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	mw "github.com/tarnMart/cold-chain-wms/backend/internal/middleware"
+	"github.com/tarnMart/cold-chain-wms/backend/internal/rbac"
 	"github.com/tarnMart/cold-chain-wms/backend/internal/service"
 )
 
@@ -23,6 +25,8 @@ type API struct {
 	Bill   *service.BillingService
 	Profit *service.ProfitService
 	IoT    *service.IoTService
+	Roles  *service.RoleService
+	RBAC   *rbac.Store
 }
 
 func fail(c *gin.Context, err error) {
@@ -78,112 +82,138 @@ func (a *API) Register(r *gin.Engine) {
 		c.JSON(http.StatusOK, resp)
 	})
 
-	authed := v1.Group("", mw.Auth(a.Secret))
-	staff := authed.Group("", mw.RequireRole("BOSS", "FINANCE", "DOCK_CLERK", "KEEPER"))
+	authed := v1.Group("", mw.Auth(a.Secret, a.RBAC))
 	idem := mw.Idempotency(a.Locker, a.DB)
+	can := func(perms ...string) gin.HandlerFunc { return mw.RequirePerm(a.RBAC, perms...) }
+	ctx := func(c *gin.Context) context.Context { return c.Request.Context() }
+	uid := func(c *gin.Context) int64 { return mw.ClaimsOf(c).UserID }
 
-	staff.GET("/master/owners", a.list(a.Query.Owners))
-	staff.GET("/master/skus", a.list(a.Query.Skus))
-	staff.GET("/master/locations", a.list(a.Query.Locations))
-	staff.GET("/master/rooms", a.list(a.Query.Rooms))
-	staff.GET("/bi/overview", a.list(a.Query.Overview))
-	staff.GET("/bi/room-heatmap/:roomId", a.list(a.Query.RoomHeatmap))
-	staff.GET("/inventory/balances", a.list(a.Query.Balances))
-	staff.GET("/inventory/ledger", a.list(a.Query.Ledger))
+	// 当前用户与权限（前端据此裁剪菜单和按钮；接口另行强制校验）
+	authed.GET("/auth/me", a.me)
+	authed.POST("/auth/password", postJSON(func(c *gin.Context, r struct {
+		Old string `json:"old_password"`
+		New string `json:"new_password"`
+	}) (map[string]any, error) {
+		return a.Roles.ChangePassword(ctx(c), uid(c), r.Old, r.New)
+	}))
 
-	dock := staff.Group("", mw.RequireRole("BOSS", "DOCK_CLERK"))
-	dock.POST("/inbound/receive-putaway", idem, postJSON(func(c *gin.Context, r service.InboundReq) (*service.InboundResp, error) {
+	// 基础资料只读：各作业页下拉都要用，登录即可
+	authed.GET("/master/owners", a.list(a.Query.Owners))
+	authed.GET("/master/skus", a.list(a.Query.Skus))
+	authed.GET("/master/locations", a.list(a.Query.Locations))
+	authed.GET("/master/rooms", a.list(a.Query.Rooms))
+
+	authed.GET("/bi/overview", can("dashboard.view"), a.list(a.Query.Overview))
+	authed.GET("/bi/room-heatmap/:roomId", can("inventory.view"), a.list(a.Query.RoomHeatmap))
+	authed.GET("/inventory/balances", can("inventory.view", "outbound.allocate", "outbound.ship"), a.list(a.Query.Balances))
+	authed.GET("/inventory/ledger", can("inventory.view"), a.list(a.Query.Ledger))
+
+	authed.POST("/inbound/receive-putaway", can("inbound.receive"), idem, postJSON(func(c *gin.Context, r service.InboundReq) (*service.InboundResp, error) {
 		r.IsInitInventory = false
-		return a.Inv.ReceivePutaway(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+		return a.Inv.ReceivePutaway(ctx(c), uid(c), r)
 	}))
-	dock.POST("/inventory/init-assign", idem, postJSON(func(c *gin.Context, r service.InboundReq) (*service.InboundResp, error) {
+	authed.POST("/inventory/init-assign", can("inbound.init"), idem, postJSON(func(c *gin.Context, r service.InboundReq) (*service.InboundResp, error) {
 		r.IsInitInventory = true
-		return a.Inv.ReceivePutaway(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+		return a.Inv.ReceivePutaway(ctx(c), uid(c), r)
 	}))
-	dock.POST("/outbound/allocate-fefo", idem, postJSON(func(c *gin.Context, r service.AllocateReq) (*service.AllocateResp, error) {
-		return a.Inv.AllocateFEFO(c.Request.Context(), r)
+	authed.POST("/outbound/allocate-fefo", can("outbound.allocate"), idem, postJSON(func(c *gin.Context, r service.AllocateReq) (*service.AllocateResp, error) {
+		return a.Inv.AllocateFEFO(ctx(c), r)
 	}))
-	dock.POST("/outbound/weigh-ship", idem, postJSON(func(c *gin.Context, r service.WeighShipReq) (*service.WeighShipResp, error) {
-		return a.Inv.WeighShip(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+	authed.POST("/outbound/weigh-ship", can("outbound.ship"), idem, postJSON(func(c *gin.Context, r service.WeighShipReq) (*service.WeighShipResp, error) {
+		return a.Inv.WeighShip(ctx(c), uid(c), r)
 	}))
-
-	dock.POST("/outbound/cancel", idem, postJSON(func(c *gin.Context, r service.CancelReq) (*service.CancelResp, error) {
-		return a.Inv.CancelOrder(c.Request.Context(), r)
+	authed.POST("/outbound/cancel", can("outbound.cancel"), idem, postJSON(func(c *gin.Context, r service.CancelReq) (*service.CancelResp, error) {
+		return a.Inv.CancelOrder(ctx(c), r)
 	}))
-
-	// 库内作业
-	keeper := staff.Group("/inventory", mw.RequireRole("BOSS", "KEEPER", "DOCK_CLERK"))
-	keeper.POST("/move", idem, postJSON(func(c *gin.Context, r service.MoveReq) (map[string]any, error) {
-		return a.Inv.Move(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+	authed.POST("/inventory/move", can("inventory.move"), idem, postJSON(func(c *gin.Context, r service.MoveReq) (map[string]any, error) {
+		return a.Inv.Move(ctx(c), uid(c), r)
 	}))
-	keeper.POST("/cycle-adjust", idem, postJSON(func(c *gin.Context, r service.AdjustReq) (map[string]any, error) {
-		return a.Inv.CycleAdjust(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+	authed.POST("/inventory/cycle-adjust", can("inventory.adjust"), idem, postJSON(func(c *gin.Context, r service.AdjustReq) (map[string]any, error) {
+		return a.Inv.CycleAdjust(ctx(c), uid(c), r)
 	}))
 
-	// 基础资料维护：冷间/库位/商品仅老板；货主合同老板+财务
-	admin := staff.Group("/master", mw.RequireRole("BOSS"))
-	admin.POST("/rooms", postJSON(func(c *gin.Context, r service.RoomReq) (map[string]any, error) {
-		return a.Master.SaveRoom(c.Request.Context(), r)
+	// 基础资料维护
+	authed.POST("/master/rooms", can("master.warehouse"), postJSON(func(c *gin.Context, r service.RoomReq) (map[string]any, error) {
+		return a.Master.SaveRoom(ctx(c), r)
 	}))
-	admin.POST("/locations", postJSON(func(c *gin.Context, r service.LocationReq) (map[string]any, error) {
-		return a.Master.SaveLocation(c.Request.Context(), r)
+	authed.POST("/master/locations", can("master.warehouse"), postJSON(func(c *gin.Context, r service.LocationReq) (map[string]any, error) {
+		return a.Master.SaveLocation(ctx(c), r)
 	}))
-	admin.POST("/locations/batch", postJSON(func(c *gin.Context, r service.GenerateLocsReq) (map[string]any, error) {
-		return a.Master.GenerateLocations(c.Request.Context(), r)
+	authed.POST("/master/locations/batch", can("master.warehouse"), postJSON(func(c *gin.Context, r service.GenerateLocsReq) (map[string]any, error) {
+		return a.Master.GenerateLocations(ctx(c), r)
 	}))
-	admin.POST("/skus", postJSON(func(c *gin.Context, r service.SkuReq) (map[string]any, error) {
-		return a.Master.SaveSku(c.Request.Context(), r)
+	authed.POST("/master/skus", can("master.sku"), postJSON(func(c *gin.Context, r service.SkuReq) (map[string]any, error) {
+		return a.Master.SaveSku(ctx(c), r)
 	}))
-	staff.POST("/master/owners", mw.RequireRole("BOSS", "FINANCE"), postJSON(func(c *gin.Context, r service.OwnerReq) (map[string]any, error) {
-		return a.Master.SaveOwner(c.Request.Context(), r)
+	authed.POST("/master/owners", can("master.owner"), postJSON(func(c *gin.Context, r service.OwnerReq) (map[string]any, error) {
+		return a.Master.SaveOwner(ctx(c), r)
+	}))
+	authed.GET("/master/devices", can("master.device"), a.list(a.Query.IoTDevices))
+	authed.POST("/master/devices", can("master.device"), postJSON(func(c *gin.Context, r service.DeviceReq) (map[string]any, error) {
+		return a.IoT.CreateDevice(ctx(c), r)
+	}))
+	authed.POST("/master/devices/rotate-token", can("master.device"), postJSON(func(c *gin.Context, r struct {
+		ID int64 `json:"id"`
+	}) (map[string]any, error) {
+		return a.IoT.RotateToken(ctx(c), r.ID)
 	}))
 
-	sys := staff.Group("/sys", mw.RequireRole("BOSS"))
-	sys.GET("/users", a.list(a.Query.Users))
-	sys.POST("/users", postJSON(func(c *gin.Context, r service.UserReq) (map[string]any, error) {
-		return a.Master.SaveUser(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+	// 系统：用户、角色与权限
+	authed.GET("/sys/users", can("sys.user"), a.list(a.Query.Users))
+	authed.POST("/sys/users", can("sys.user"), postJSON(func(c *gin.Context, r service.UserReq) (map[string]any, error) {
+		return a.Master.SaveUser(ctx(c), uid(c), r)
+	}))
+	authed.GET("/sys/permissions", can("sys.role", "sys.user"), func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"items": rbac.Catalog}) })
+	authed.GET("/sys/roles", can("sys.role", "sys.user"), a.list(func(c *gin.Context) (any, error) { return a.Roles.List(ctx(c)) }))
+	authed.POST("/sys/roles", can("sys.role"), postJSON(func(c *gin.Context, r service.RoleReq) (map[string]any, error) {
+		return a.Roles.Save(ctx(c), mw.ClaimsOf(c).Role, r)
+	}))
+	authed.POST("/sys/roles/delete", can("sys.role"), postJSON(func(c *gin.Context, r struct {
+		Code string `json:"code"`
+	}) (map[string]any, error) {
+		return a.Roles.Delete(ctx(c), mw.ClaimsOf(c).Role, r.Code)
 	}))
 
-	// 3PL 月结
-	bill := staff.Group("/billing", mw.RequireRole("BOSS", "FINANCE"))
-	bill.GET("/statements", a.list(a.Query.Statements))
-	bill.GET("/receipts", a.list(a.Query.Receipts))
-	bill.POST("/statement/receive", idem, postJSON(func(c *gin.Context, r service.ReceiptReq) (*service.ReceiptResp, error) {
-		return a.Bill.Receive(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+	// 3PL 月结与应收
+	authed.GET("/billing/statements", can("billing.view"), a.list(a.Query.Statements))
+	authed.GET("/billing/receipts", can("billing.view"), a.list(a.Query.Receipts))
+	authed.POST("/billing/statement/preview", can("billing.view"), postJSON(func(c *gin.Context, r service.StatementReq) (*service.Statement, error) {
+		return a.Bill.Build(ctx(c), r)
 	}))
-	bill.POST("/statement/void", mw.RequireRole("BOSS"), postJSON(func(c *gin.Context, r service.VoidReq) (map[string]any, error) {
-		return a.Bill.Void(c.Request.Context(), r)
+	authed.POST("/billing/statement/issue", can("billing.issue"), idem, postJSON(func(c *gin.Context, r service.StatementReq) (*service.Statement, error) {
+		return a.Bill.Issue(ctx(c), uid(c), r)
 	}))
-	bill.POST("/statement/preview", postJSON(func(c *gin.Context, r service.StatementReq) (*service.Statement, error) {
-		return a.Bill.Build(c.Request.Context(), r)
+	authed.POST("/billing/statement/receive", can("billing.receive"), idem, postJSON(func(c *gin.Context, r service.ReceiptReq) (*service.ReceiptResp, error) {
+		return a.Bill.Receive(ctx(c), uid(c), r)
 	}))
-	bill.POST("/statement/issue", idem, postJSON(func(c *gin.Context, r service.StatementReq) (*service.Statement, error) {
-		return a.Bill.Issue(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
+	authed.POST("/billing/statement/void", can("billing.void"), postJSON(func(c *gin.Context, r service.VoidReq) (map[string]any, error) {
+		return a.Bill.Void(ctx(c), r)
 	}))
 
 	// V2.0 温控与能耗
-	staff.GET("/iot/rooms", a.list(a.Query.IoTRooms))
-	staff.GET("/iot/series", a.list(a.Query.IoTSeries))
-	staff.GET("/iot/alarms", a.list(a.Query.IoTAlarms))
-	staff.GET("/iot/door-impact", a.list(a.Query.IoTDoorImpact))
-	staff.GET("/iot/energy", a.list(a.Query.IoTEnergy))
-	staff.GET("/iot/tariff", a.list(a.Query.Tariff))
-	staff.POST("/iot/alarm/ack", mw.RequireRole("BOSS", "KEEPER"), postJSON(func(c *gin.Context, r service.AckReq) (map[string]any, error) {
-		return a.IoT.Ack(c.Request.Context(), mw.ClaimsOf(c).UserID, r)
-	}))
-	admin.GET("/devices", a.list(a.Query.IoTDevices))
-	admin.POST("/devices", postJSON(func(c *gin.Context, r service.DeviceReq) (map[string]any, error) {
-		return a.IoT.CreateDevice(c.Request.Context(), r)
-	}))
-	admin.POST("/devices/rotate-token", postJSON(func(c *gin.Context, r struct {
-		ID int64 `json:"id"`
-	}) (map[string]any, error) {
-		return a.IoT.RotateToken(c.Request.Context(), r.ID)
+	authed.GET("/iot/rooms", can("iot.view", "inventory.view"), a.list(a.Query.IoTRooms))
+	authed.GET("/iot/series", can("iot.view"), a.list(a.Query.IoTSeries))
+	authed.GET("/iot/alarms", can("iot.view"), a.list(a.Query.IoTAlarms))
+	authed.GET("/iot/door-impact", can("iot.view"), a.list(a.Query.IoTDoorImpact))
+	authed.GET("/iot/energy", can("iot.view"), a.list(a.Query.IoTEnergy))
+	authed.GET("/iot/tariff", can("iot.view"), a.list(a.Query.Tariff))
+	authed.POST("/iot/alarm/ack", can("iot.ack"), postJSON(func(c *gin.Context, r service.AckReq) (map[string]any, error) {
+		return a.IoT.Ack(ctx(c), uid(c), r)
 	}))
 
-	boss := staff.Group("/bi", mw.RequireRole("BOSS", "FINANCE"))
-	boss.GET("/scale-audit", a.list(a.Query.ScaleAudit))
-	boss.GET("/batch-profit", a.list(func(c *gin.Context) (any, error) { return a.Profit.Batches(c.Request.Context()) }))
+	authed.GET("/bi/scale-audit", can("audit.view"), a.list(a.Query.ScaleAudit))
+	authed.GET("/bi/batch-profit", can("profit.view"), a.list(func(c *gin.Context) (any, error) { return a.Profit.Batches(ctx(c)) }))
+}
+
+func (a *API) me(c *gin.Context) {
+	cl := mw.ClaimsOf(c)
+	var name, username string
+	if err := a.DB.QueryRow(c, `SELECT display_name, username FROM sys_user WHERE id=$1`, cl.UserID).Scan(&name, &username); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": cl.UserID, "username": username, "display_name": name, "role": cl.Role,
+		"role_name": a.RBAC.RoleName(cl.Role), "is_admin": a.RBAC.IsAdmin(cl.Role), "permissions": a.RBAC.Perms(cl.Role)})
 }
 
 func (a *API) list(fn func(c *gin.Context) (any, error)) gin.HandlerFunc {
@@ -224,5 +254,5 @@ func (a *API) login(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"token": tok, "role": role, "display_name": name})
+	c.JSON(200, gin.H{"token": tok, "role": role, "display_name": name, "role_name": a.RBAC.RoleName(role), "permissions": a.RBAC.Perms(role)})
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/tarnMart/cold-chain-wms/backend/internal/config"
 	"github.com/tarnMart/cold-chain-wms/backend/internal/handler"
 	mw "github.com/tarnMart/cold-chain-wms/backend/internal/middleware"
+	"github.com/tarnMart/cold-chain-wms/backend/internal/rbac"
 	"github.com/tarnMart/cold-chain-wms/backend/internal/service"
 )
 
@@ -41,10 +42,15 @@ func main() {
 
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
+	store := rbac.NewStore(db)
+	if err := store.Reload(context.Background()); err != nil {
+		log.Fatalf("加载角色权限失败（是否已执行 0006 迁移？）: %v", err)
+	}
 	api := &handler.API{DB: db, Locker: locker, Secret: []byte(cfg.JWTSecret),
-		Inv: &service.InventoryService{DB: db}, Query: &service.QueryService{DB: db},
-		Master: &service.MasterService{DB: db}, Bill: &service.BillingService{DB: db}, Profit: &service.ProfitService{DB: db},
-		IoT: &service.IoTService{DB: db, Notifier: notifier}}
+		Inv: &service.InventoryService{DB: db, RBAC: store}, Query: &service.QueryService{DB: db},
+		Master: &service.MasterService{DB: db, RBAC: store}, Bill: &service.BillingService{DB: db}, Profit: &service.ProfitService{DB: db},
+		IoT:   &service.IoTService{DB: db, Notifier: notifier},
+		Roles: &service.RoleService{DB: db, RBAC: store}, RBAC: store}
 	api.Register(r)
 	if dir := os.Getenv("STATIC_DIR"); dir != "" {
 		// 单机部署：同端口托管前端构建产物，省去 Nginx
