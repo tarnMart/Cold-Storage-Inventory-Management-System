@@ -24,10 +24,13 @@ func biz(format string, a ...any) error { return &BizError{fmt.Sprintf(format, a
 
 type InventoryService struct{ DB *pgxpool.Pool }
 
-func newNo(prefix string) string {
+func newNo(prefix string) string { return newNoAt(prefix, time.Now()) }
+
+// newNoAt 单据号带业务时间（批次号、出库单号随业务时钟，补录/仿真时与业务日期一致）
+func newNoAt(prefix string, t time.Time) string {
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
-	return prefix + time.Now().Format("20060102150405") + hex.EncodeToString(b)
+	return prefix + t.Format("20060102150405") + hex.EncodeToString(b)
 }
 
 func inTx(ctx context.Context, db *pgxpool.Pool, fn func(pgx.Tx) error) error {
@@ -117,7 +120,7 @@ func (s *InventoryService) ReceivePutaway(ctx context.Context, operatorID int64,
 			return nil, biz("入库日期格式错误")
 		}
 	}
-	resp := &InboundResp{BatchNo: newNo("B")}
+	resp := &InboundResp{BatchNo: newNoAt("B", nowFrom(ctx))}
 	err = inTx(ctx, s.DB, func(tx pgx.Tx) error {
 		var zone string
 		var shelf int
@@ -241,7 +244,7 @@ type AllocateResp struct {
 }
 
 func (s *InventoryService) AllocateFEFO(ctx context.Context, r AllocateReq) (*AllocateResp, error) {
-	resp := &AllocateResp{OrderNo: newNo("OB")}
+	resp := &AllocateResp{OrderNo: newNoAt("OB", nowFrom(ctx))}
 	err := inTx(ctx, s.DB, func(tx pgx.Tx) error {
 		var orderID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO ob_order (order_no, owner_id, customer_name, vehicle_plate, created_at) VALUES ($1,$2,$3,$4,$5) RETURNING id`,

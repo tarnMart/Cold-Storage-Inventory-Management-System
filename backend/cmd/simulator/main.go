@@ -49,18 +49,19 @@ type skuInfo struct {
 }
 
 type sim struct {
-	ctx   context.Context
-	db    *pgxpool.Pool
-	rnd   *rand.Rand
-	at    time.Time // 业务时钟
-	inv   *service.InventoryService
-	ms    *service.MasterService
-	snap  *service.SnapshotService
-	bill  *service.BillingService
-	skus  []skuInfo
-	ops   struct{ careful, careless int64 }
-	stats map[string]float64
-	warns []string
+	ctx    context.Context
+	db     *pgxpool.Pool
+	rnd    *rand.Rand
+	at     time.Time // 业务时钟
+	inv    *service.InventoryService
+	ms     *service.MasterService
+	snap   *service.SnapshotService
+	bill   *service.BillingService
+	skus   []skuInfo
+	ops    struct{ careful, careless int64 }
+	stats  map[string]float64
+	endDay time.Time
+	warns  []string
 }
 
 func main() {
@@ -91,6 +92,7 @@ func main() {
 	s := &sim{db: db, rnd: rand.New(rand.NewPCG(*seed, *seed^0x9e3779b97f4a7c15)), stats: map[string]float64{},
 		inv: &service.InventoryService{DB: db}, ms: &service.MasterService{DB: db},
 		snap: &service.SnapshotService{DB: db}, bill: &service.BillingService{DB: db}}
+	s.endDay = end
 	s.at = start.Add(5 * time.Hour)
 	s.ctx = service.WithClock(bg, func() time.Time { return s.at })
 
@@ -398,7 +400,11 @@ func (s *sim) outbound(day time.Time) {
 	qty = max(10, min(qty, 220))
 	var price *decimal.Decimal
 	if c.sku.price > 0 {
-		p := d(c.sku.price * (0.95 + 0.1*s.rnd.Float64())).Round(2)
+		unit := c.sku.price
+		if c.sku.code == "CHICKEN-WING" && s.endDay.Sub(day) < 21*24*time.Hour {
+			unit = c.sku.cost * 0.97 // 行情下跌：近 3 周鸡翅成交价跌破采购成本 → 压货保本预警
+		}
+		p := d(unit * (0.95 + 0.1*s.rnd.Float64())).Round(2)
 		price = &p
 	}
 	op, manualP := s.operator()

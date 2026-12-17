@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { App as AntApp, Avatar, ConfigProvider, Dropdown, Layout, Menu, Space, type MenuProps } from 'antd';
 import {
   AuditOutlined, DashboardOutlined, DatabaseOutlined, ExportOutlined, ImportOutlined, LogoutOutlined,
-  AccountBookOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
+  AccountBookOutlined, FundOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import zhCN from 'antd/locale/zh_CN';
 import 'dayjs/locale/zh-cn';
@@ -20,6 +20,7 @@ import { InboundWorkbench } from '../features/dock-inbound/InboundWorkbench';
 import { OutboundWorkbench } from '../features/dock-outbound/OutboundWorkbench';
 import { BalancePage } from '../features/inventory/BalancePage';
 import { ScaleAuditPage } from '../features/analytics-bi/ScaleAuditPage';
+import { ProfitPage } from '../features/analytics-bi/ProfitPage';
 import { MasterDataPage } from '../features/master-data/MasterDataPage';
 import { BillingPage } from '../features/billing/BillingPage';
 import { ROLES, UsersPage } from '../features/system/UsersPage';
@@ -33,7 +34,7 @@ const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, ret
 const ALL = ['BOSS', 'FINANCE', 'DOCK_CLERK', 'KEEPER'];
 const ACCESS: Record<string, string[]> = {
   '/dashboard': ALL, '/inbound': ['BOSS', 'DOCK_CLERK'], '/outbound': ['BOSS', 'DOCK_CLERK'], '/init': ['BOSS', 'DOCK_CLERK'],
-  '/inventory': ALL, '/audit': ['BOSS', 'FINANCE'], '/billing': ['BOSS', 'FINANCE'], '/master': ALL, '/users': ['BOSS'],
+  '/inventory': ALL, '/audit': ['BOSS', 'FINANCE'], '/profit': ['BOSS', 'FINANCE'], '/billing': ['BOSS', 'FINANCE'], '/master': ALL, '/users': ['BOSS'],
 };
 type MenuItem = { key?: string; icon?: React.ReactNode; label: string; type?: 'group'; children?: MenuItem[] };
 const filterMenu = (items: MenuItem[], role: string): MenuItem[] => items
@@ -51,7 +52,10 @@ const MENU: MenuItem[] = [
     { key: '/inventory', icon: <DatabaseOutlined />, label: '批次库存台账' },
     { key: '/audit', icon: <AuditOutlined />, label: '改磅风控审计' },
   ] },
-  { type: 'group' as const, label: '财务', children: [{ key: '/billing', icon: <AccountBookOutlined />, label: '3PL 月结对账' }] },
+  { type: 'group' as const, label: '经营与财务', children: [
+    { key: '/profit', icon: <FundOutlined />, label: '批次真实净利' },
+    { key: '/billing', icon: <AccountBookOutlined />, label: '3PL 月结对账' },
+  ] },
   { type: 'group' as const, label: '系统', children: [
     { key: '/master', icon: <SettingOutlined />, label: '基础资料' },
     { key: '/users', icon: <TeamOutlined />, label: '用户与角色' },
@@ -100,6 +104,7 @@ function Shell() {
             <Route path="/init" element={<InboundWorkbench key="init" initMode />} />
             <Route path="/inventory" element={<BalancePage />} />
             <Route path="/audit" element={<ScaleAuditPage />} />
+            <Route path="/profit" element={<ProfitPage />} />
             <Route path="/master" element={<MasterDataPage />} />
             <Route path="/billing" element={<BillingPage />} />
             <Route path="/users" element={<UsersPage />} />

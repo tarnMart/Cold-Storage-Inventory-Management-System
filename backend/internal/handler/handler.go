@@ -21,6 +21,7 @@ type API struct {
 	Query  *service.QueryService
 	Master *service.MasterService
 	Bill   *service.BillingService
+	Profit *service.ProfitService
 }
 
 func fail(c *gin.Context, err error) {
@@ -132,6 +133,7 @@ func (a *API) Register(r *gin.Engine) {
 
 	boss := staff.Group("/bi", mw.RequireRole("BOSS", "FINANCE"))
 	boss.GET("/scale-audit", a.list(a.Query.ScaleAudit))
+	boss.GET("/batch-profit", a.list(func(c *gin.Context) (any, error) { return a.Profit.Batches(c.Request.Context()) }))
 }
 
 func (a *API) list(fn func(c *gin.Context) (any, error)) gin.HandlerFunc {

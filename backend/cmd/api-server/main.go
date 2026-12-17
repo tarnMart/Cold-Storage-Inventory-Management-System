@@ -36,7 +36,7 @@ func main() {
 	r.Use(gin.Logger(), gin.Recovery())
 	api := &handler.API{DB: db, Locker: locker, Secret: []byte(cfg.JWTSecret),
 		Inv: &service.InventoryService{DB: db}, Query: &service.QueryService{DB: db},
-		Master: &service.MasterService{DB: db}, Bill: &service.BillingService{DB: db}}
+		Master: &service.MasterService{DB: db}, Bill: &service.BillingService{DB: db}, Profit: &service.ProfitService{DB: db}}
 	api.Register(r)
 	if dir := os.Getenv("STATIC_DIR"); dir != "" {
 		// 单机部署：同端口托管前端构建产物，省去 Nginx
