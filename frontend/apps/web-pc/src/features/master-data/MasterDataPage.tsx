@@ -1,0 +1,292 @@
+import { useMemo, useState } from 'react';
+import {
+  Alert, App, Button, Card, Checkbox, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Table, Tabs, Tag, Tooltip,
+} from 'antd';
+import { AppstoreAddOutlined, EditOutlined, LockOutlined, PlusOutlined, SearchOutlined, UnlockOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { TEMP_ZONES } from '@cold/shared-core';
+import { api, auth, type List } from '../../api/client';
+import { useLocations, useOwners, useSave, useSkus } from '../../api/hooks';
+import type { Location, Owner, Room, Sku } from '../../api/types';
+import { PageHead } from '../../components/PageHead';
+import { ZONE_COLOR } from '../../theme';
+
+const zoneTag = (v: string) => <Tag color={ZONE_COLOR[v]}>{TEMP_ZONES[v as keyof typeof TEMP_ZONES] ?? v}</Tag>;
+const ZONE_OPTS = Object.entries(TEMP_ZONES).map(([value, label]) => ({ value, label }));
+const BILLING: Record<string, string> = { DAILY_WEIGHT: '按日按吨', FIXED_PALLET: '包托（元/托·月）', FIXED_AREA: '包面积（元/月）' };
+const CATEGORY = ['FROZEN_MEAT', 'SEAFOOD', 'POULTRY', 'PRODUCE', 'DAIRY', 'OTHER'].map((v) => ({ value: v, label: v }));
+const statusTag = (s: number) => (s === 2 ? <Tag>停用</Tag> : <Tag color="green">启用</Tag>);
+// 表单数值统一以字符串提交，后端用 decimal 解析
+const str = (v: unknown) => (v === undefined || v === null || v === '' ? '0' : String(v));
+
+function useEditor<T>() {
+  const [editing, setEditing] = useState<Partial<T> | null>(null);
+  return { editing, open: (v: Partial<T> = {}) => setEditing(v), close: () => setEditing(null) };
+}
+
+// ---------------- 冷间 ----------------
+function RoomsTab({ canEdit }: { canEdit: boolean }) {
+  const { data, isLoading } = useQuery({ queryKey: ['rooms'], queryFn: () => api.get<List<Room>>('/api/v1/master/rooms'), select: (d) => d.items });
+  const ed = useEditor<Room>();
+  const [form] = Form.useForm();
+  const save = useSave<object>('/api/v1/master/rooms', ['rooms', 'overview', 'locations']);
+  const submit = async () => {
+    const v = await form.validateFields();
+    try {
+      await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, min_temp_c: str(v.min_temp_c), max_temp_c: str(v.max_temp_c), volume_m3: str(v.volume_m3), cost_weight_factor: str(v.cost_weight_factor), status: v.enabled ? 1 : 2 });
+      ed.close();
+    } catch { /* 错误已由 useSave 提示 */ }
+  };
+  return (
+    <>
+      <Space style={{ marginBottom: 10 }}>{canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); ed.open({}); }}>新增冷间</Button>}</Space>
+      <Table<Room> size="small" rowKey="id" loading={isLoading} dataSource={data} pagination={false} columns={[
+        { title: '编码', dataIndex: 'room_code', render: (v) => <span className="mono">{v}</span> }, { title: '名称', dataIndex: 'room_name' },
+        { title: '温区', dataIndex: 'temp_zone', render: zoneTag }, { title: '设定温度', render: (_, r) => `${r.min_temp_c} ~ ${r.max_temp_c} ℃` },
+        { title: '容积 m³', dataIndex: 'volume_m3', align: 'right' }, { title: '托位上限', dataIndex: 'max_pallets', align: 'right' },
+        { title: <Tooltip title="电费一级分摊权重：-25℃≈1.5，-18℃≈1.2，0~4℃≈0.7">能耗权重</Tooltip>, dataIndex: 'cost_weight_factor', align: 'right' },
+        { title: '状态', dataIndex: 'status', render: statusTag },
+        ...(canEdit ? [{ title: '', width: 60, render: (_: unknown, r: Room) => <Button size="small" type="link" icon={<EditOutlined />} onClick={() => { form.setFieldsValue({ ...r, enabled: r.status !== 2 }); ed.open(r); }} /> }] : []),
+      ]} />
+      <Modal title={ed.editing?.id ? '编辑冷间' : '新增冷间'} open={!!ed.editing} onCancel={ed.close} onOk={submit} confirmLoading={save.isPending} destroyOnClose width={560}>
+        <Form form={form} layout="vertical" initialValues={{ temp_zone: 'FROZEN', min_temp_c: -20, max_temp_c: -16, cost_weight_factor: 1.2, max_pallets: 100, enabled: true }}>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="room_code" label="冷间编码" rules={[{ required: true }]}><Input placeholder="CR-F02" /></Form.Item></Col>
+            <Col span={12}><Form.Item name="room_name" label="冷间名称" rules={[{ required: true }]}><Input placeholder="2号冷冻间" /></Form.Item></Col>
+            <Col span={12}><Form.Item name="temp_zone" label="温区" rules={[{ required: true }]} extra={ed.editing?.id ? '有在库货物时不允许改温区' : undefined}><Select options={ZONE_OPTS} /></Form.Item></Col>
+            <Col span={6}><Form.Item name="min_temp_c" label="最低℃" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={6}><Form.Item name="max_temp_c" label="最高℃" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="volume_m3" label="有效容积 m³" rules={[{ required: true }]}><InputNumber min={1} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="max_pallets" label="托位上限"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="cost_weight_factor" label="能耗权重" rules={[{ required: true }]}><InputNumber min={0.1} step={0.1} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item></Col>
+          </Row>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+// ---------------- 库位 ----------------
+function LocationsTab({ canEdit }: { canEdit: boolean }) {
+  const { message } = App.useApp();
+  const { data, isLoading } = useLocations();
+  const rooms = useQuery({ queryKey: ['rooms'], queryFn: () => api.get<List<Room>>('/api/v1/master/rooms'), select: (d) => d.items });
+  const [roomId, setRoomId] = useState<number>(0);
+  const [kw, setKw] = useState('');
+  const ed = useEditor<Location>();
+  const [form] = Form.useForm();
+  const [genOpen, setGenOpen] = useState(false);
+  const [gen] = Form.useForm();
+  const [preview, setPreview] = useState<{ count: number; sample: string[] } | null>(null);
+  const save = useSave<object>('/api/v1/master/locations', ['locations']);
+  const batch = useSave<object, { created: number; skipped: number }>('/api/v1/master/locations/batch', ['locations'], '库位已生成');
+
+  const rows = useMemo(() => (data ?? []).filter((l) => (!roomId || l.room_id === roomId) && (!kw || l.loc_code.toLowerCase().includes(kw.toLowerCase()))), [data, roomId, kw]);
+  const toggleLock = (l: Location) => save.mutate({ ...l, max_weight_kg: str(l.max_weight_kg), aisle_no: l.aisle_no ?? '', rack_no: l.rack_no ?? '', is_locked: !l.is_locked });
+  const submit = async () => {
+    const v = await form.validateFields();
+    try {
+      await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, max_weight_kg: str(v.max_weight_kg) });
+      ed.close();
+    } catch { /* 错误已由 useSave 提示 */ }
+  };
+  const doPreview = async () => {
+    const v = await gen.validateFields();
+    try { setPreview(await api.post('/api/v1/master/locations/batch', { ...v, dry_run: true })); } catch (e) { message.error((e as Error).message); }
+  };
+  const doGenerate = async () => {
+    const v = await gen.validateFields();
+    try {
+      const r = await batch.mutateAsync({ ...v, dry_run: false });
+      message.info(`新建 ${r.created} 个，已存在跳过 ${r.skipped} 个`);
+      setGenOpen(false); setPreview(null);
+    } catch { /* 错误已由 useSave 提示 */ }
+  };
+  return (
+    <>
+      <Space style={{ marginBottom: 10 }} wrap>
+        <Select style={{ width: 180 }} value={roomId} onChange={setRoomId} options={[{ value: 0, label: '全部冷间' }, ...(rooms.data ?? []).map((r) => ({ value: r.id, label: r.room_name }))]} />
+        <Input allowClear prefix={<SearchOutlined />} placeholder="库位码" style={{ width: 200 }} value={kw} onChange={(e) => setKw(e.target.value)} />
+        {canEdit && <Button type="primary" icon={<AppstoreAddOutlined />} onClick={() => { gen.resetFields(); setPreview(null); setGenOpen(true); }}>批量生成库位</Button>}
+        {canEdit && <Button icon={<PlusOutlined />} onClick={() => { form.resetFields(); ed.open({}); }}>单个新增</Button>}
+      </Space>
+      <Table<Location> size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showTotal: (t) => `共 ${t} 个库位` }} columns={[
+        { title: '库位码', dataIndex: 'loc_code', render: (v) => <span className="mono">{v}</span> }, { title: '冷间', dataIndex: 'room_name' },
+        { title: '温区', dataIndex: 'temp_zone', render: zoneTag },
+        { title: '类型', dataIndex: 'loc_type', render: (v) => (v === 'PICK_FACE' ? <Tag color="gold">黄金拆零位</Tag> : v === 'STAGING' ? <Tag>月台</Tag> : <Tag>存储位</Tag>) },
+        { title: '巷道 / 排 / 层', render: (_, r) => `${r.aisle_no ?? '-'} / ${r.rack_no ?? '-'} / ${r.level_no}` },
+        { title: <Tooltip title="数值越小越靠近月台，FEFO 同到期日时优先">拣货优先级</Tooltip>, dataIndex: 'pick_priority', align: 'right' },
+        { title: '承重 kg', dataIndex: 'max_weight_kg', align: 'right' },
+        { title: '状态', dataIndex: 'is_locked', render: (v) => (v ? <Tag color="red" icon={<LockOutlined />}>锁定</Tag> : <Tag color="green">可用</Tag>) },
+        ...(canEdit ? [{ title: '', width: 120, render: (_: unknown, l: Location) => (
+          <Space size={0}>
+            <Tooltip title={l.is_locked ? '解锁' : '锁定（盘点/维修，锁定后不可上架/拣货）'}><Button size="small" type="link" icon={l.is_locked ? <UnlockOutlined /> : <LockOutlined />} onClick={() => toggleLock(l)} /></Tooltip>
+            <Button size="small" type="link" icon={<EditOutlined />} onClick={() => { form.setFieldsValue(l); ed.open(l); }} />
+          </Space>) }] : []),
+      ]} />
+
+      <Modal title="批量生成库位" open={genOpen} onCancel={() => setGenOpen(false)} width={560} destroyOnClose
+        footer={[<Button key="p" onClick={doPreview}>预览</Button>, <Button key="g" type="primary" disabled={!preview} loading={batch.isPending} onClick={doGenerate}>确认生成 {preview?.count ?? ''} 个</Button>]}>
+        <Form form={gen} layout="vertical" initialValues={{ aisles: 2, racks: 5, levels: 3, pick_face_level1: true }} onValuesChange={() => setPreview(null)}>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="room_id" label="冷间" rules={[{ required: true, message: '请选择冷间' }]}><Select options={(rooms.data ?? []).map((r) => ({ value: r.id, label: `${r.room_code} ${r.room_name}` }))} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="prefix" label="编码前缀" extra="留空则使用冷间编码"><Input placeholder="F02" /></Form.Item></Col>
+            <Col span={8}><Form.Item name="aisles" label="巷道数" rules={[{ required: true }]}><InputNumber min={1} max={50} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="racks" label="每巷道排数" rules={[{ required: true }]}><InputNumber min={1} max={100} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="levels" label="每排层数" rules={[{ required: true }]}><InputNumber min={1} max={10} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={24}><Form.Item name="pick_face_level1" valuePropName="checked"><Checkbox>第 1 层设为黄金拆零位（FEFO 同到期优先拣）</Checkbox></Form.Item></Col>
+          </Row>
+        </Form>
+        {preview && <Alert type="success" showIcon message={`将生成 ${preview.count} 个库位`} description={<span className="mono">{preview.sample.slice(0, 3).join('、')} … {preview.sample[preview.sample.length - 1]}</span>} />}
+        <Alert style={{ marginTop: 8 }} type="info" message="编码规则：前缀-A巷道-R排-L层；已存在的库位码自动跳过，可重复执行补齐。" />
+      </Modal>
+
+      <Modal title={ed.editing?.id ? '编辑库位' : '新增库位'} open={!!ed.editing} onCancel={ed.close} onOk={submit} confirmLoading={save.isPending} destroyOnClose>
+        <Form form={form} layout="vertical" initialValues={{ loc_type: 'STORAGE', level_no: 1, pick_priority: 100, max_weight_kg: 1500 }}>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="room_id" label="冷间" rules={[{ required: true }]}><Select disabled={!!ed.editing?.id} options={(rooms.data ?? []).map((r) => ({ value: r.id, label: r.room_name }))} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="loc_code" label="库位码" rules={[{ required: true }]}><Input /></Form.Item></Col>
+            <Col span={12}><Form.Item name="loc_type" label="类型"><Select options={[{ value: 'STORAGE', label: '存储位' }, { value: 'PICK_FACE', label: '黄金拆零位' }, { value: 'STAGING', label: '月台暂存' }]} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="pick_priority" label="拣货优先级"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="aisle_no" label="巷道"><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item name="rack_no" label="排"><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item name="level_no" label="层"><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="max_weight_kg" label="承重 kg"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="is_locked" label="锁定" valuePropName="checked"><Switch /></Form.Item></Col>
+          </Row>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+// ---------------- 商品 ----------------
+function SkusTab({ canEdit }: { canEdit: boolean }) {
+  const { data, isLoading } = useSkus(0);
+  const { data: owners } = useOwners(true);
+  const ownerName = new Map(owners?.map((o) => [o.id, o.owner_name]));
+  const [kw, setKw] = useState('');
+  const ed = useEditor<Sku>();
+  const [form] = Form.useForm();
+  const save = useSave<object>('/api/v1/master/skus', ['skus']);
+  const rows = (data ?? []).filter((s) => !kw || `${s.sku_code}${s.sku_name}`.toLowerCase().includes(kw.toLowerCase()));
+  const submit = async () => {
+    const v = await form.validateFields();
+    try {
+      await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, std_unit_weight_kg: str(v.std_unit_weight_kg), tare_weight_kg: str(v.tare_weight_kg),
+        weight_tolerance_pct: str(v.weight_tolerance_pct), std_monthly_shrink_pct: str(v.std_monthly_shrink_pct), status: v.enabled ? 1 : 2 });
+      ed.close();
+    } catch { /* 错误已由 useSave 提示 */ }
+  };
+  return (
+    <>
+      <Space style={{ marginBottom: 10 }}>
+        <Input allowClear prefix={<SearchOutlined />} placeholder="编码 / 名称" style={{ width: 220 }} value={kw} onChange={(e) => setKw(e.target.value)} />
+        {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); ed.open({}); }}>新增商品</Button>}
+      </Space>
+      <Table<Sku> size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20 }} columns={[
+        { title: '编码', dataIndex: 'sku_code', render: (v) => <span className="mono">{v}</span> }, { title: '名称', dataIndex: 'sku_name' },
+        { title: '货主', dataIndex: 'owner_id', render: (v) => ownerName.get(v) ?? v }, { title: '品类', dataIndex: 'category_code' },
+        { title: '温区', dataIndex: 'req_temp_zone', render: zoneTag }, { title: '计量', dataIndex: 'is_catch_weight', render: (v) => (v ? <Tag color="blue">非标抄码</Tag> : <Tag>定重</Tag>) },
+        { title: '标准件重', dataIndex: 'std_unit_weight_kg', align: 'right' }, { title: '单件皮重', dataIndex: 'tare_weight_kg', align: 'right' },
+        { title: '浮动阈值', dataIndex: 'weight_tolerance_pct', render: (v) => `±${v}%` }, { title: '保质期', dataIndex: 'shelf_life_days', render: (v) => `${v} 天` },
+        { title: '状态', dataIndex: 'status', render: statusTag },
+        ...(canEdit ? [{ title: '', width: 60, render: (_: unknown, s: Sku) => <Button size="small" type="link" icon={<EditOutlined />} onClick={() => { form.setFieldsValue({ ...s, enabled: s.status !== 2 }); ed.open(s); }} /> }] : []),
+      ]} />
+      <Modal title={ed.editing?.id ? '编辑商品' : '新增商品'} open={!!ed.editing} onCancel={ed.close} onOk={submit} confirmLoading={save.isPending} destroyOnClose width={680}>
+        <Form form={form} layout="vertical" initialValues={{ owner_id: 1, req_temp_zone: 'FROZEN', category_code: 'FROZEN_MEAT', uom_qty: '件', is_catch_weight: true, tare_weight_kg: 0, weight_tolerance_pct: 5, std_monthly_shrink_pct: 0.3, warn_days_before_exp: 30, enabled: true }}>
+          <Row gutter={12}>
+            <Col span={8}><Form.Item name="owner_id" label="所属货主" rules={[{ required: true }]} extra={ed.editing?.id ? '有库存时不可改' : undefined}><Select options={owners?.map((o) => ({ value: o.id, label: o.owner_name }))} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="sku_code" label="商品编码" rules={[{ required: true }]}><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item name="sku_name" label="商品名称" rules={[{ required: true }]}><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item name="category_code" label="品类" rules={[{ required: true }]}><Select options={CATEGORY} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="req_temp_zone" label="存储温区" rules={[{ required: true }]}><Select options={ZONE_OPTS.filter((z) => z.value !== 'STAGING')} /></Form.Item></Col>
+            <Col span={4}><Form.Item name="uom_qty" label="件单位"><Input /></Form.Item></Col>
+            <Col span={4}><Form.Item name="is_catch_weight" label="非标抄码" valuePropName="checked"><Switch /></Form.Item></Col>
+            <Col span={6}><Form.Item name="std_unit_weight_kg" label="标准件重 kg" rules={[{ required: true }]}><InputNumber min={0.001} stringMode style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={6}><Form.Item name="tare_weight_kg" label="单件皮重 kg"><InputNumber min={0} stringMode style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={6}><Form.Item name="weight_tolerance_pct" label="浮动阈值 %" rules={[{ required: true }]}><InputNumber min={0.1} stringMode style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={6}><Form.Item name="std_monthly_shrink_pct" label="月标准干耗 %"><InputNumber min={0} stringMode style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="shelf_life_days" label="保质期（天）" rules={[{ required: true }]}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="warn_days_before_exp" label="临期预警（天）"><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item></Col>
+          </Row>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+// ---------------- 货主与合同 ----------------
+function OwnersTab({ canEdit }: { canEdit: boolean }) {
+  const { data, isLoading } = useOwners(true);
+  const ed = useEditor<Owner>();
+  const [form] = Form.useForm();
+  const mode = Form.useWatch('billing_mode', form);
+  const self = Form.useWatch('is_self_operated', form);
+  const save = useSave<object>('/api/v1/master/owners', ['owners']);
+  const submit = async () => {
+    const v = await form.validateFields();
+    try {
+      await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, unit_storage_rate: str(v.unit_storage_rate), inbound_handling_rate: str(v.inbound_handling_rate),
+      outbound_handling_rate: str(v.outbound_handling_rate), contact_phone: v.contact_phone ?? '', status: v.enabled ? 1 : 2 });
+      ed.close();
+    } catch { /* 错误已由 useSave 提示 */ }
+  };
+  const rateLabel = mode === 'FIXED_PALLET' ? '托位单价 元/托·月' : mode === 'FIXED_AREA' ? '包面积月租 元/月' : '冷藏费 元/吨·天';
+  return (
+    <>
+      <Space style={{ marginBottom: 10 }}>{canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); ed.open({}); }}>新增货主</Button>}</Space>
+      <Table<Owner> size="small" rowKey="id" loading={isLoading} dataSource={data} pagination={false} columns={[
+        { title: '编码', dataIndex: 'owner_code' }, { title: '名称', dataIndex: 'owner_name' },
+        { title: '模式', dataIndex: 'is_self_operated', render: (v) => (v ? <Tag color="blue">自营</Tag> : <Tag color="purple">3PL 代管</Tag>) },
+        { title: '计费方式', dataIndex: 'billing_mode', render: (v) => BILLING[v] ?? v }, { title: '仓储单价', dataIndex: 'unit_storage_rate', align: 'right' },
+        { title: '包仓托数', dataIndex: 'contract_pallets', align: 'right', render: (v, r) => (r.billing_mode === 'FIXED_PALLET' ? v : '-') },
+        { title: '最低起租', dataIndex: 'min_charge_days', render: (v) => `${v} 天` },
+        { title: '装卸 入/出 元/吨', render: (_, r) => `${r.inbound_handling_rate} / ${r.outbound_handling_rate}` },
+        { title: '电话', dataIndex: 'contact_phone' }, { title: '状态', dataIndex: 'status', render: statusTag },
+        ...(canEdit ? [{ title: '', width: 60, render: (_: unknown, o: Owner) => <Button size="small" type="link" icon={<EditOutlined />} onClick={() => { form.setFieldsValue({ ...o, enabled: o.status !== 2 }); ed.open(o); }} /> }] : []),
+      ]} />
+      <Modal title={ed.editing?.id ? '编辑货主与计费合同' : '新增货主'} open={!!ed.editing} onCancel={ed.close} onOk={submit} confirmLoading={save.isPending} destroyOnClose width={640}>
+        <Form form={form} layout="vertical" initialValues={{ is_self_operated: false, billing_mode: 'DAILY_WEIGHT', unit_storage_rate: 4, contract_pallets: 0, min_charge_days: 15, inbound_handling_rate: 10, outbound_handling_rate: 10, enabled: true }}>
+          <Row gutter={12}>
+            <Col span={8}><Form.Item name="owner_code" label="货主编码" rules={[{ required: true }]}><Input /></Form.Item></Col>
+            <Col span={10}><Form.Item name="owner_name" label="货主名称" rules={[{ required: true }]}><Input /></Form.Item></Col>
+            <Col span={6}><Form.Item name="is_self_operated" label="自营" valuePropName="checked"><Switch disabled={ed.editing?.id === 1} /></Form.Item></Col>
+            {!self && <>
+              <Col span={12}><Form.Item name="billing_mode" label="计费方式" rules={[{ required: true }]}><Select options={Object.entries(BILLING).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+              <Col span={12}><Form.Item name="unit_storage_rate" label={rateLabel} rules={[{ required: true }]}><InputNumber min={0} stringMode style={{ width: '100%' }} /></Form.Item></Col>
+              {mode === 'FIXED_PALLET' && <Col span={12}><Form.Item name="contract_pallets" label="包仓托数" rules={[{ required: true }]} extra="超出部分按托位单价折日计超仓费"><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item></Col>}
+              {mode === 'DAILY_WEIGHT' && <Col span={12}><Form.Item name="min_charge_days" label="最低起租天数" extra="批次出清当月对账单补差"><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item></Col>}
+            </>}
+            {self && <Col span={24}><Alert type="info" showIcon message="自营货主仅用于内部仓租核算（日终快照计提），不出具对账单。" style={{ marginBottom: 12 }} /></Col>}
+            <Col span={8}><Form.Item name="inbound_handling_rate" label="入库装卸 元/吨"><InputNumber min={0} stringMode style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="outbound_handling_rate" label="出库装卸 元/吨"><InputNumber min={0} stringMode style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="contact_phone" label="联系电话"><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item></Col>
+          </Row>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+export function MasterDataPage() {
+  const role = auth.user()?.role;
+  const boss = role === 'BOSS';
+  return (
+    <div className="page">
+      <PageHead title="基础资料" sub="冷间温区、库位拓扑、双单位商品、货主计费合同" />
+      {!boss && <Alert type="info" showIcon message={role === 'FINANCE' ? '财务可维护货主计费合同，其余资料只读' : '当前角色只读'} />}
+      <Card size="small">
+        <Tabs items={[
+          { key: 'rooms', label: '冷间', children: <RoomsTab canEdit={boss} /> },
+          { key: 'locs', label: '库位', children: <LocationsTab canEdit={boss} /> },
+          { key: 'skus', label: '商品', children: <SkusTab canEdit={boss} /> },
+          { key: 'owners', label: '货主与合同', children: <OwnersTab canEdit={boss || role === 'FINANCE'} /> },
+        ]} />
+      </Card>
+    </div>
+  );
+}
