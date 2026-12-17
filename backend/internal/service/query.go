@@ -155,3 +155,15 @@ func (q *QueryService) Statements(c *gin.Context) (any, error) {
 		s.handling_fee::text, s.total_amount::text, s.status, s.issued_at, u.display_name AS issued_by
 		FROM fin_statement s JOIN base_owner o ON o.id=s.owner_id LEFT JOIN sys_user u ON u.id=s.issued_by ORDER BY s.period DESC, o.owner_name`)
 }
+
+// RoomHeatmap 冷间 2D 库位热力图：每个库位的网格坐标、层、状态与在库托盘（库龄 / 剩余效期 / 货主）。
+func (q *QueryService) RoomHeatmap(c *gin.Context) (any, error) {
+	roomID, _ := strconv.ParseInt(c.Param("roomId"), 10, 64)
+	return q.rows(c, `SELECT l.id, l.loc_code, l.loc_type, l.aisle_no, l.rack_no, l.level_no, l.svg_grid_x AS x, l.svg_grid_y AS y, l.is_locked,
+		b.lpn_code, b.qty, b.locked_qty, b.weight_kg::text AS weight_kg, s.sku_name, o.owner_name, ib.batch_no,
+		(CURRENT_DATE - ib.inbound_date) AS age_days, (ib.exp_date - CURRENT_DATE) AS days_to_expire, s.warn_days_before_exp
+		FROM base_location l
+		LEFT JOIN inv_balance b ON b.location_id=l.id AND b.qty>0
+		LEFT JOIN base_sku s ON s.id=b.sku_id LEFT JOIN base_owner o ON o.id=b.owner_id LEFT JOIN inv_batch ib ON ib.id=b.batch_id
+		WHERE l.room_id=$1 ORDER BY l.svg_grid_y, l.svg_grid_x, l.level_no`, roomID)
+}

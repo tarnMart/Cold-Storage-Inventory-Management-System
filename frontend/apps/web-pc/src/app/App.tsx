@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { App as AntApp, Avatar, ConfigProvider, Dropdown, Layout, Menu, Space, type MenuProps } from 'antd';
 import {
   AuditOutlined, DashboardOutlined, DatabaseOutlined, ExportOutlined, ImportOutlined, LogoutOutlined,
-  AccountBookOutlined, FundOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
+  AccountBookOutlined, FundOutlined, HeatMapOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import zhCN from 'antd/locale/zh_CN';
 import 'dayjs/locale/zh-cn';
@@ -19,6 +19,7 @@ import { Dashboard } from '../features/dashboard/Dashboard';
 import { InboundWorkbench } from '../features/dock-inbound/InboundWorkbench';
 import { OutboundWorkbench } from '../features/dock-outbound/OutboundWorkbench';
 import { BalancePage } from '../features/inventory/BalancePage';
+import { HeatmapPage } from '../features/inventory/HeatmapPage';
 import { ScaleAuditPage } from '../features/analytics-bi/ScaleAuditPage';
 import { ProfitPage } from '../features/analytics-bi/ProfitPage';
 import { MasterDataPage } from '../features/master-data/MasterDataPage';
@@ -34,7 +35,7 @@ const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, ret
 const ALL = ['BOSS', 'FINANCE', 'DOCK_CLERK', 'KEEPER'];
 const ACCESS: Record<string, string[]> = {
   '/dashboard': ALL, '/inbound': ['BOSS', 'DOCK_CLERK'], '/outbound': ['BOSS', 'DOCK_CLERK'], '/init': ['BOSS', 'DOCK_CLERK'],
-  '/inventory': ALL, '/audit': ['BOSS', 'FINANCE'], '/profit': ['BOSS', 'FINANCE'], '/billing': ['BOSS', 'FINANCE'], '/master': ALL, '/users': ['BOSS'],
+  '/inventory': ALL, '/heatmap': ALL, '/audit': ['BOSS', 'FINANCE'], '/profit': ['BOSS', 'FINANCE'], '/billing': ['BOSS', 'FINANCE'], '/master': ALL, '/users': ['BOSS'],
 };
 type MenuItem = { key?: string; icon?: React.ReactNode; label: string; type?: 'group'; children?: MenuItem[] };
 const filterMenu = (items: MenuItem[], role: string): MenuItem[] => items
@@ -50,6 +51,7 @@ const MENU: MenuItem[] = [
   ] },
   { type: 'group' as const, label: '库存与风控', children: [
     { key: '/inventory', icon: <DatabaseOutlined />, label: '批次库存台账' },
+    { key: '/heatmap', icon: <HeatMapOutlined />, label: '库位热力图' },
     { key: '/audit', icon: <AuditOutlined />, label: '改磅风控审计' },
   ] },
   { type: 'group' as const, label: '经营与财务', children: [
@@ -103,6 +105,7 @@ function Shell() {
             <Route path="/outbound" element={<OutboundWorkbench />} />
             <Route path="/init" element={<InboundWorkbench key="init" initMode />} />
             <Route path="/inventory" element={<BalancePage />} />
+            <Route path="/heatmap" element={<HeatmapPage />} />
             <Route path="/audit" element={<ScaleAuditPage />} />
             <Route path="/profit" element={<ProfitPage />} />
             <Route path="/master" element={<MasterDataPage />} />

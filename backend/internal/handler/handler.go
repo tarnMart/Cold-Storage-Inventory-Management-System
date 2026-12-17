@@ -65,6 +65,7 @@ func (a *API) Register(r *gin.Engine) {
 	staff.GET("/master/locations", a.list(a.Query.Locations))
 	staff.GET("/master/rooms", a.list(a.Query.Rooms))
 	staff.GET("/bi/overview", a.list(a.Query.Overview))
+	staff.GET("/bi/room-heatmap/:roomId", a.list(a.Query.RoomHeatmap))
 	staff.GET("/inventory/balances", a.list(a.Query.Balances))
 	staff.GET("/inventory/ledger", a.list(a.Query.Ledger))
 
