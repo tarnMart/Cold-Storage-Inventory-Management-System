@@ -1,0 +1,10 @@
+{
+  "name": "cold-chain-frontend",
+  "private": true,
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev": "npm -w web-pc run dev",
+    "build": "npm -w @cold/shared-core run build && npm -w web-pc run build",
+    "test": "npm -w @cold/shared-core test"
+  }
+}
