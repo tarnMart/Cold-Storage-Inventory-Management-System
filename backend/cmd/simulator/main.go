@@ -64,6 +64,7 @@ type sim struct {
 	stats  map[string]float64
 	endDay time.Time
 	iot    *iotRig
+	pur    *purRig
 	warns  []string
 }
 
@@ -103,6 +104,7 @@ func main() {
 	must(s.resetDB(bg))
 	must(store.Reload(bg))
 	must(s.buildMaster())
+	s.setupPurchase(store)
 	s.setupIoT(start)
 	log.Printf("仿真 %s → %s（%d 天），种子 %d", start.Format("2006-01-02"), end.Format("2006-01-02"), *days, *seed)
 
@@ -282,6 +284,7 @@ func (s *sim) runDay(day time.Time, n float64) {
 		s.at = day.Add(15 * time.Hour)
 		s.cycleCount()
 	}
+	s.closeStalePOs(day)
 	s.electricityAndSnapshot(day)
 	if *verbose {
 		log.Printf("%s 入库 %d 车 出库 %d 单", day.Format("01-02"), trucks, orders)
@@ -361,6 +364,10 @@ func (s *sim) inbound(day time.Time) {
 	r := service.InboundReq{OwnerID: sk.owner, SkuID: sk.id, OrderNo: fmt.Sprintf("IN%s-%03d", day.Format("0102"), int(s.stats["入库车次"])+1),
 		SupplierName: "仿真供应商", ProdDate: prod.Format("2006-01-02"), CarriageTempC: s.norm(-15, 2), CargoCenterTempC: math.Round(center*10) / 10,
 		UnitPurchaseCost: d(sk.cost), SupervisorApproved: warm, Lines: lines}
+	if sk.cost > 0 { // 自营：关联采购单，单价以采购单为准
+		r.POLineID, r.Lines = s.poLineFor(sk, r.Lines, day)
+		r.SupplierName = ""
+	}
 	if warm {
 		r.ApproverUsername, r.ApproverPassword = "boss", "admin123" // 磅房无超温授权权限，老板现场授权
 	}
@@ -658,6 +665,14 @@ func (s *sim) reconcile(start, end time.Time) bool {
 		{"同冷间同类告警时间不重叠", `SELECT COUNT(*) FROM iot_alarm a JOIN iot_alarm b ON a.id < b.id AND COALESCE(a.room_id, 0)=COALESCE(b.room_id, 0)
 			AND a.alarm_type=b.alarm_type AND COALESCE(a.device_id, 0)=COALESCE(b.device_id, 0)
 			AND b.started_at < COALESCE(a.ended_at, 'infinity') AND a.started_at < COALESCE(b.ended_at, 'infinity')`},
+		{"采购单行到货 ⇄ 关联批次（件数、重量）", `SELECT COUNT(*) FROM pur_order_line l WHERE (l.received_qty, l.received_weight_kg) <>
+			(SELECT COALESCE(SUM(init_qty),0), COALESCE(SUM(init_weight_kg),0) FROM inv_batch WHERE po_line_id=l.id)`},
+		{"采购单状态 ⇄ 到货进度", `SELECT COUNT(*) FROM pur_order o, LATERAL (SELECT BOOL_AND(received_qty=order_qty) full_, BOOL_OR(received_qty>0) any_
+			FROM pur_order_line WHERE po_id=o.id) x WHERE (o.status='RECEIVED' AND NOT x.full_) OR (o.status='APPROVED' AND x.any_)
+			OR (o.status='PARTIAL' AND (x.full_ OR NOT x.any_)) OR (o.status IN ('DRAFT','CANCELLED') AND x.any_)`},
+		{"批次采购成本 = 采购单单价", `SELECT COUNT(*) FROM inv_batch b JOIN pur_order_line l ON l.id=b.po_line_id WHERE b.unit_purchase_cost <> l.unit_price`},
+		{"自营入库全部关联采购单", `SELECT COUNT(*) FROM inv_batch b JOIN base_owner o ON o.id=b.owner_id WHERE o.is_self_operated AND b.po_line_id IS NULL
+			AND NOT EXISTS (SELECT 1 FROM inv_ledger l WHERE l.batch_id=b.id AND l.tx_type='INIT_INVENTORY')`},
 		{"账单合计 = 仓储+补差+超仓+装卸", `SELECT COUNT(*) FROM fin_statement WHERE total_amount <> storage_fee+min_charge_topup+overflow_fee+handling_fee`},
 		{"账单已收金额 ⇄ 收款流水之和", `SELECT COUNT(*) FROM fin_statement s WHERE s.paid_amount <> COALESCE((SELECT SUM(amount) FROM fin_receipt WHERE statement_id=s.id),0)
 			OR (s.status='PAID') <> (s.paid_amount = s.total_amount AND s.total_amount > 0)`},
@@ -750,6 +765,7 @@ func (s *sim) report(start, end time.Time) {
 	fmt.Printf("  尾箱干耗核销    %.1f kg（占出库 %.3f%%）\n", st["尾箱干耗kg"], 100*st["尾箱干耗kg"]/math.Max(1, st["出库kg"]))
 	fmt.Printf("  库内作业        移库 %.0f 托，盘点 %.0f 托\n", st["移库托数"], st["盘点托数"])
 	fmt.Printf("  自营销售额      ¥ %.2f\n", st["自营销售额"])
+	s.purchaseReport()
 	fmt.Printf("  电费            ¥ %.2f / %.0f kWh（智能电表峰谷计费，已两级分摊到批次；换表 %.0f 次）\n", st["电费"], st["电量"], st["换表"])
 	fmt.Printf("  IoT 读数        %.0f 条\n", st["IoT读数"])
 	if rows, err := s.db.Query(s.ctx, `SELECT alarm_type, COUNT(*), COUNT(*) FILTER (WHERE acked_at IS NULL) FROM iot_alarm GROUP BY 1 ORDER BY 1`); err == nil {

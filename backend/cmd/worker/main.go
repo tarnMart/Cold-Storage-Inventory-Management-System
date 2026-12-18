@@ -17,6 +17,10 @@ func main() {
 	date := flag.String("date", "", "补跑指定日期 YYYY-MM-DD 后退出")
 	flag.Parse()
 	cfg := config.Load()
+	// 单据号、业务日期按园区时区（容器里通常是 UTC）
+	if loc, err := time.LoadLocation(cfg.Timezone); err == nil {
+		time.Local = loc
+	}
 	loc, err := time.LoadLocation(cfg.Timezone)
 	if err != nil {
 		log.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -18,6 +19,10 @@ import (
 
 func main() {
 	cfg := config.Load()
+	// 单据号、业务日期按园区时区（容器里通常是 UTC）
+	if loc, err := time.LoadLocation(cfg.Timezone); err == nil {
+		time.Local = loc
+	}
 	if len(cfg.JWTSecret) < 32 {
 		log.Fatal("JWT_SECRET 必须设置且不少于 32 字符")
 	}
@@ -50,7 +55,7 @@ func main() {
 		Inv: &service.InventoryService{DB: db, RBAC: store}, Query: &service.QueryService{DB: db},
 		Master: &service.MasterService{DB: db, RBAC: store}, Bill: &service.BillingService{DB: db}, Profit: &service.ProfitService{DB: db},
 		IoT:   &service.IoTService{DB: db, Notifier: notifier},
-		Roles: &service.RoleService{DB: db, RBAC: store}, RBAC: store}
+		Roles: &service.RoleService{DB: db, RBAC: store}, Pur: &service.PurchaseService{DB: db, RBAC: store}, RBAC: store}
 	api.Register(r)
 	if dir := os.Getenv("STATIC_DIR"); dir != "" {
 		// 单机部署：同端口托管前端构建产物，省去 Nginx

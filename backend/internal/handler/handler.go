@@ -26,6 +26,7 @@ type API struct {
 	Profit *service.ProfitService
 	IoT    *service.IoTService
 	Roles  *service.RoleService
+	Pur    *service.PurchaseService
 	RBAC   *rbac.Store
 }
 
@@ -172,6 +173,32 @@ func (a *API) Register(r *gin.Engine) {
 		Code string `json:"code"`
 	}) (map[string]any, error) {
 		return a.Roles.Delete(ctx(c), mw.ClaimsOf(c).Role, r.Code)
+	}))
+
+	// 进销存 · 往来单位与采购
+	authed.GET("/master/partners", a.list(a.Query.Partners))
+	authed.POST("/master/partners", can("master.partner"), postJSON(func(c *gin.Context, r service.PartnerReq) (map[string]any, error) {
+		return a.Pur.SavePartner(ctx(c), r)
+	}))
+	authed.GET("/purchase/orders", can("purchase.view"), a.list(a.Query.PurchaseOrders))
+	authed.GET("/purchase/orders/:poNo", can("purchase.view"), func(c *gin.Context) {
+		v, err := a.Query.PurchaseOrderDetail(c)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, v)
+	})
+	authed.GET("/purchase/open-lines", can("inbound.receive", "purchase.view"), a.list(a.Query.OpenPOLines))
+	authed.POST("/purchase/orders", can("purchase.edit"), postJSON(func(c *gin.Context, r service.POReq) (map[string]any, error) {
+		return a.Pur.SavePO(ctx(c), uid(c), r)
+	}))
+	authed.POST("/purchase/orders/action", can("purchase.approve", "purchase.edit"), postJSON(func(c *gin.Context, r service.POActionReq) (map[string]any, error) {
+		// 审批与关闭需审批权限；作废草稿有编辑权限即可
+		if r.Action != "cancel" && !a.RBAC.Has(mw.ClaimsOf(c).Role, "purchase.approve") {
+			return nil, &service.BizError{Msg: "无权限：审批 / 关闭采购单需要「审批 / 关闭采购订单」权限"}
+		}
+		return a.Pur.Action(ctx(c), uid(c), mw.ClaimsOf(c).Role, r)
 	}))
 
 	// 3PL 月结与应收

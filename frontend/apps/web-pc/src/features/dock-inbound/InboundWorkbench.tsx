@@ -6,10 +6,11 @@ import {
 } from 'antd';
 import { CheckCircleOutlined, DeleteOutlined, PlusOutlined, PrinterOutlined, WarningOutlined } from '@ant-design/icons';
 import { D, isNumeric, deviationPct, exceedsTolerance, kgToTon, netWeight, sum, TEMP_ZONES } from '@cold/shared-core';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { api, newIdemKey, can } from '../../api/client';
+import { api, newIdemKey, can, type List } from '../../api/client';
 import { useActiveSkus, useLocations, useOwners } from '../../api/hooks';
+import type { OpenPOLine } from '../../api/types';
 import type { InboundResp } from '../../api/types';
 import { useDock } from '../../stores/dock';
 import { ScalePanel } from '../../components/ScalePanel';
@@ -37,6 +38,17 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
   const { data: skus } = useActiveSkus(ownerId);
   const { data: locations } = useLocations();
   const sku = skus?.find((s) => s.id === skuId);
+  // 自营货主按采购单收货：选中采购单行后商品、单价、供应商以订单为准（服务端同样强制）
+  const owner = owners?.find((o) => o.id === ownerId);
+  const poLineId: number | undefined = Form.useWatch('po_line_id', form);
+  const openLines = useQuery({ queryKey: ['po-open-lines', ownerId], enabled: !initMode && !!owner?.is_self_operated,
+    queryFn: () => api.get<List<OpenPOLine>>(`/api/v1/purchase/open-lines?owner_id=${ownerId}`), select: (d) => d.items });
+  const poLine = openLines.data?.find((l) => l.id === poLineId);
+  const pickPOLine = (id?: number) => {
+    const l = openLines.data?.find((x) => x.id === id);
+    if (l) form.setFieldsValue({ sku_id: l.sku_id, unit_purchase_cost: l.unit_price, supplier_name: l.supplier_name });
+    else form.setFieldsValue({ unit_purchase_cost: undefined, supplier_name: undefined });
+  };
   const [rows, setRows] = useState<Line[]>(() => [blank(), blank(), blank(), blank()]);
   const [result, setResult] = useState<{ resp: InboundResp; labels: PalletLabel[] } | null>(null);
   const gridRef = useRef<GridApi<Line> | null>(null);
@@ -140,6 +152,7 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
         inbound_date: v.inbound_date?.format('YYYY-MM-DD'),
         unit_purchase_cost: String(v.unit_purchase_cost ?? 0),
         supervisor_approved: !!v.supervisor_approved,
+        po_line_id: v.po_line_id ?? 0,
         approver_username: v.approver_username ?? '', approver_password: v.approver_password ?? '',
         lines: filled.map((r) => ({
           location_id: locMap.get(r.loc_code!), lpn_code: r.lpn_code, qty: Number(r.qty), gross_kg: r.gross_kg, pallet_tare_kg: r.pallet_tare_kg || '0',
@@ -162,7 +175,7 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
   // 本人有超温收货授权权限可直接勾选；否则须主管现场输入账号密码（服务端校验并留痕）
   const selfApprove = can('inbound.temp_override');
   const approving = Form.useWatch('supervisor_approved', form);
-  const reset = () => { setResult(null); setRows([blank(), blank(), blank(), blank()]); form.resetFields(['order_no', 'carriage_temp_c', 'cargo_center_temp_c', 'supervisor_approved', 'approver_username', 'approver_password']); };
+  const reset = () => { setResult(null); setRows([blank(), blank(), blank(), blank()]); form.resetFields(['order_no', 'carriage_temp_c', 'cargo_center_temp_c', 'supervisor_approved', 'approver_username', 'approver_password', 'po_line_id']); qc.invalidateQueries({ queryKey: ['po-open-lines'] }); };
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.ctrlKey && e.key === 'Enter' && !submit.isPending) { e.preventDefault(); submit.mutate(); } };
@@ -182,15 +195,24 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
               <Form form={form} layout="vertical" initialValues={{ owner_id: 1, prod_date: dayjs().subtract(7, 'day') }} requiredMark="optional">
                 <Row gutter={12}>
                   <Col span={5}><Form.Item name="owner_id" label="货主" rules={[{ required: true }]}>
-                    <Select options={owners?.map((o) => ({ value: o.id, label: <Space size={4}>{o.owner_name}{o.is_self_operated ? <Tag color="blue" bordered={false}>自营</Tag> : <Tag bordered={false}>代管</Tag>}</Space> }))} onChange={() => form.setFieldValue('sku_id', undefined)} />
+                    <Select options={owners?.map((o) => ({ value: o.id, label: <Space size={4}>{o.owner_name}{o.is_self_operated ? <Tag color="blue" bordered={false}>自营</Tag> : <Tag bordered={false}>代管</Tag>}</Space> }))} onChange={() => form.setFieldsValue({ sku_id: undefined, po_line_id: undefined, unit_purchase_cost: undefined, supplier_name: undefined })} />
                   </Form.Item></Col>
                   <Col span={7}><Form.Item name="sku_id" label="商品" rules={[{ required: true, message: '请选择商品' }]}>
-                    <Select showSearch optionFilterProp="label" placeholder="编码 / 名称搜索" options={skus?.map((s) => ({ value: s.id, label: `${s.sku_code} ${s.sku_name}` }))} />
+                    <Select showSearch optionFilterProp="label" placeholder="编码 / 名称搜索" disabled={!!poLine} options={skus?.map((s) => ({ value: s.id, label: `${s.sku_code} ${s.sku_name}` }))} />
                   </Form.Item></Col>
                   <Col span={4}><Form.Item name="order_no" label="入库单号" rules={[{ required: true, message: '必填' }]}><Input placeholder="如 IN20261215-01" /></Form.Item></Col>
                   <Col span={4}><Form.Item name="prod_date" label="生产日期" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
-                  <Col span={4}><Form.Item name="unit_purchase_cost" label="采购单价 元/kg"><InputNumber min={0} stringMode style={{ width: '100%' }} placeholder="自营必填" /></Form.Item></Col>
+                  <Col span={4}><Form.Item name="unit_purchase_cost" label="采购单价 元/kg" tooltip={poLine ? '以采购单为准' : undefined}><InputNumber min={0} stringMode disabled={!!poLine} style={{ width: '100%' }} placeholder="自营必填" /></Form.Item></Col>
                 </Row>
+                {!initMode && owner?.is_self_operated && (
+                  <Row gutter={12}>
+                    <Col span={12}><Form.Item name="po_line_id" label="关联采购单" tooltip="自营进货按采购单收货：单价、供应商以订单为准，件数不能超过未到数量"
+                      extra={poLine ? <span>{poLine.supplier_name} · 订 {poLine.order_qty} 件，已到 {poLine.received_qty}，<b style={{ color: '#d97706' }}>本单最多可收 {poLine.remaining_qty} 件</b>{poLine.expected_date ? ` · 预计 ${poLine.expected_date}` : ''}</span>
+                        : openLines.data?.length === 0 ? '该货主暂无待收货的采购单（不选即为临时采购，需手填单价）' : '不选即为临时采购，需手填单价与供应商'}>
+                      <Select allowClear showSearch optionFilterProp="label" placeholder="选择待收货的采购单行" onChange={pickPOLine} loading={openLines.isLoading}
+                        options={openLines.data?.map((l) => ({ value: l.id, label: `${l.po_no} #${l.line_no} · ${l.sku_name} · 剩 ${l.remaining_qty} 件 · ¥${Number(l.unit_price)}/kg` }))} /></Form.Item></Col>
+                    {poLine && totalQty > poLine.remaining_qty && <Col span={12}><Alert type="error" showIcon style={{ marginTop: 30 }} message={`本次 ${totalQty} 件，超出采购单剩余 ${poLine.remaining_qty} 件`} /></Col>}
+                  </Row>)}
                 <Row gutter={12}>
                   {initMode ? (
                     <Col span={5}><Form.Item name="inbound_date" label="预估原入库日" tooltip="影响 FEFO 顺序与库龄"><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
@@ -199,7 +221,7 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
                     <Col span={5}><Form.Item name="cargo_center_temp_c" label="商品中心温度" rules={[{ required: true, message: '必测' }]}
                       validateStatus={tempAlarm ? 'warning' : undefined} help={tempAlarm ? '超出收货标准，需主管授权' : undefined}><InputNumber addonAfter="℃" style={{ width: '100%' }} /></Form.Item></Col>
                     <Col span={5}><Form.Item name="quarantine_cert_no" label="动检证/报关单号"><Input /></Form.Item></Col>
-                    <Col span={4}><Form.Item name="supplier_name" label="供应商"><Input /></Form.Item></Col>
+                    <Col span={4}><Form.Item name="supplier_name" label="供应商"><Input disabled={!!poLine} /></Form.Item></Col>
                     {tempAlarm && <Col span={5}><Form.Item name="supervisor_approved" label="质检异常" valuePropName="checked">
                       <Checkbox>{selfApprove ? '本人授权收货' : '主管现场授权'}</Checkbox></Form.Item></Col>}
                     {tempAlarm && approving && !selfApprove && <>

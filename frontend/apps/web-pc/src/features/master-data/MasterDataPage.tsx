@@ -6,8 +6,8 @@ import { AppstoreAddOutlined, EditOutlined, LockOutlined, PlusOutlined, SearchOu
 import { useQuery } from '@tanstack/react-query';
 import { TEMP_ZONES } from '@cold/shared-core';
 import { api, can, type List } from '../../api/client';
-import { useLocations, useOwners, useSave, useSkus } from '../../api/hooks';
-import type { Location, Owner, Room, Sku } from '../../api/types';
+import { useLocations, useOwners, usePartners, useSave, useSkus } from '../../api/hooks';
+import type { Location, Owner, Partner, Room, Sku } from '../../api/types';
 import { PageHead } from '../../components/PageHead';
 import { ZONE_COLOR } from '../../theme';
 
@@ -65,6 +65,63 @@ function RoomsTab({ canEdit }: { canEdit: boolean }) {
             <Col span={8}><Form.Item name="alarm_sustain_min" label="持续分钟" tooltip="持续超限达到该时长才告警，过滤开门瞬时温升"><InputNumber min={1} max={240} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={8}><Form.Item name="door_alarm_min" label="开门告警分钟"><InputNumber min={1} max={240} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={8}><Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item></Col>
+          </Row>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+// ---------------- 往来单位 ----------------
+const PTYPE: Record<string, { label: string; color: string }> = { SUPPLIER: { label: '供应商', color: 'orange' }, CUSTOMER: { label: '客户', color: 'green' }, BOTH: { label: '供应商 + 客户', color: 'geekblue' } };
+
+function PartnersTab({ canEdit }: { canEdit: boolean }) {
+  const { data, isLoading } = usePartners();
+  const ed = useEditor<Partner>();
+  const [form] = Form.useForm();
+  const [type, setType] = useState('');
+  const [kw, setKw] = useState('');
+  const save = useSave<object>('/api/v1/master/partners', ['partners']);
+  const rows = useMemo(() => (data ?? []).filter((p) => (!type || p.partner_type === type || p.partner_type === 'BOTH') && (!kw || `${p.partner_code}${p.partner_name}${p.contact_name ?? ''}`.includes(kw))), [data, type, kw]);
+  const submit = async () => {
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
+    try {
+      const blank = (x: unknown) => (x ?? '') as string;
+      await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, contact_name: blank(v.contact_name), contact_phone: blank(v.contact_phone), address: blank(v.address),
+        tax_no: blank(v.tax_no), remark: blank(v.remark), payment_days: v.payment_days ?? 0, status: v.enabled ? 1 : 2 });
+      ed.close();
+    } catch { /* 错误已由 useSave 提示 */ }
+  };
+  return (
+    <>
+      <Space style={{ marginBottom: 10 }} wrap>
+        {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); ed.open({}); }}>新增往来单位</Button>}
+        <Select value={type} onChange={setType} style={{ width: 130 }} options={[{ value: '', label: '全部类型' }, { value: 'SUPPLIER', label: '供应商' }, { value: 'CUSTOMER', label: '客户' }]} />
+        <Input allowClear prefix={<SearchOutlined />} placeholder="编码 / 名称 / 联系人" style={{ width: 220 }} onChange={(e) => setKw(e.target.value)} />
+      </Space>
+      <Table<Partner> size="small" rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }} columns={[
+        { title: '编码', dataIndex: 'partner_code', render: (v) => <span className="mono">{v}</span> }, { title: '名称', dataIndex: 'partner_name' },
+        { title: '类型', dataIndex: 'partner_type', render: (v) => <Tag color={PTYPE[v]?.color}>{PTYPE[v]?.label}</Tag> },
+        { title: '联系人', render: (_, p) => <span>{p.contact_name ?? '-'}{p.contact_phone && <span style={{ color: '#94a3b8', marginLeft: 6 }}>{p.contact_phone}</span>}</span> },
+        { title: '账期', dataIndex: 'payment_days', render: (v) => `${v} 天` },
+        { title: '税号', dataIndex: 'tax_no', render: (v) => <span className="mono" style={{ fontSize: 12 }}>{v ?? '-'}</span> },
+        { title: '采购单', dataIndex: 'po_count', align: 'right' }, { title: '状态', dataIndex: 'status', render: statusTag },
+        ...(canEdit ? [{ title: '', width: 60, render: (_: unknown, p: Partner) => <Button size="small" type="link" icon={<EditOutlined />} onClick={() => { form.setFieldsValue({ ...p, enabled: p.status !== 2 }); ed.open(p); }} /> }] : []),
+      ]} />
+      <Modal title={ed.editing?.id ? '编辑往来单位' : '新增往来单位'} open={!!ed.editing} onCancel={ed.close} onOk={submit} confirmLoading={save.isPending} destroyOnClose width={640}>
+        <Form form={form} layout="vertical" initialValues={{ partner_type: 'SUPPLIER', payment_days: 30, enabled: true }}>
+          <Row gutter={12}>
+            <Col span={8}><Form.Item name="partner_code" label="单位编码" rules={[{ required: true }]}><Input placeholder="S005" /></Form.Item></Col>
+            <Col span={16}><Form.Item name="partner_name" label="单位名称" rules={[{ required: true }]}><Input placeholder="营业执照上的全称" /></Form.Item></Col>
+            <Col span={8}><Form.Item name="partner_type" label="类型" rules={[{ required: true }]}><Select options={Object.entries(PTYPE).map(([value, x]) => ({ value, label: x.label }))} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="contact_name" label="联系人"><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item name="contact_phone" label="电话"><Input /></Form.Item></Col>
+            <Col span={16}><Form.Item name="tax_no" label="统一社会信用代码 / 税号"><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item name="payment_days" label="账期（天）" tooltip="供应商：我方付款账期；客户：对方回款账期"><InputNumber min={0} max={365} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={24}><Form.Item name="address" label="地址"><Input /></Form.Item></Col>
+            <Col span={16}><Form.Item name="remark" label="备注"><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item name="enabled" label="启用" valuePropName="checked" extra="有未完结采购单时不能停用"><Switch /></Form.Item></Col>
           </Row>
         </Form>
       </Modal>
@@ -345,7 +402,7 @@ function OwnersTab({ canEdit }: { canEdit: boolean }) {
 
 export function MasterDataPage() {
   const canWh = can('master.warehouse'), canSku = can('master.sku'), canOwner = can('master.owner'), canDev = can('master.device');
-  const anyEdit = canWh || canSku || canOwner || canDev;
+  const anyEdit = canWh || canSku || canOwner || canDev || can('master.partner');
   return (
     <div className="page">
       <PageHead title="基础资料" sub="冷间温区、库位拓扑、双单位商品、货主计费合同" />
@@ -356,6 +413,7 @@ export function MasterDataPage() {
           { key: 'locs', label: '库位', children: <LocationsTab canEdit={canWh} /> },
           { key: 'skus', label: '商品', children: <SkusTab canEdit={canSku} /> },
           { key: 'owners', label: '货主与合同', children: <OwnersTab canEdit={canOwner} /> },
+          { key: 'partners', label: '供应商与客户', children: <PartnersTab canEdit={can('master.partner')} /> },
           ...(canDev ? [{ key: 'devices', label: 'IoT 设备', children: <DevicesTab /> }] : []),
         ]} />
       </Card>

@@ -10,3 +10,8 @@ export interface InboundResp { batch_no: string; exp_date: string; lines: { lpn_
 export interface PickLine { allocation_id: number; sku_id: number; batch_no: string; loc_code: string; lpn_code: string; exp_date: string; qty: number; est_weight_kg: string }
 export interface AllocateResp { order_no: string; picks: PickLine[] }
 export interface WeighShipResp { order_no: string; total_qty: number; total_net_kg: string; receivable_amount: string; auto_shrinkage_kg: string }
+
+export interface Partner { id: number; partner_code: string; partner_name: string; partner_type: 'SUPPLIER' | 'CUSTOMER' | 'BOTH'; contact_name: string | null; contact_phone: string | null;
+  address: string | null; tax_no: string | null; payment_days: number; remark: string | null; status: number; po_count: number }
+export interface OpenPOLine { id: number; po_no: string; line_no: number; supplier_name: string; sku_id: number; sku_code: string; sku_name: string; order_qty: number;
+  received_qty: number; remaining_qty: number; unit_price: string; expected_date: string | null }

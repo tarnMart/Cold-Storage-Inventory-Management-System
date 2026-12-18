@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import { api, newIdemKey, type List } from './client';
-import type { Location, Owner, Sku } from './types';
+import type { Location, Owner, Partner, Sku } from './types';
 
 export const useOwners = (all = false) =>
   useQuery({ queryKey: ['owners', all], queryFn: () => api.get<List<Owner>>(`/api/v1/master/owners${all ? '?all=1' : ''}`), select: (d) => d.items });
@@ -14,6 +14,10 @@ export const useActiveSkus = (ownerId?: number) => {
   return { ...q, data: q.data?.filter((s) => s.status !== 2) };
 };
 export const useLocations = () => useQuery({ queryKey: ['locations'], queryFn: () => api.get<List<Location>>('/api/v1/master/locations'), select: (d) => d.items });
+
+/** 往来单位：type=SUPPLIER 时含"既是供应商又是客户" */
+export const usePartners = (type = '') =>
+  useQuery({ queryKey: ['partners', type], queryFn: () => api.get<List<Partner>>(`/api/v1/master/partners?type=${type}`), select: (d) => d.items });
 
 /** 写操作统一封装：成功提示 + 失效相关缓存；idem=true 时带幂等键 */
 export function useSave<Req, Resp = unknown>(path: string, invalidate: string[], okMsg = '已保存', idem = false) {

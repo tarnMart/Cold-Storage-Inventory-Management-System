@@ -14,6 +14,7 @@ PC-First 冷库管理网站：件重双控、月台地磅直连、FEFO 出库、
 | 库内作业 | ✅ 整托移库（温区校验、锁定托禁止）、盘点差异调整（必填原因，0 件即 0 重） |
 | 打印 | ✅ 本地打印桥 `cmd/print-bridge`（TSPL 托盘标，网口/USB，UTF-8→GBK，来源白名单）；拣货单、送货单、对账单浏览器打印模板 |
 | 账号权限 | ✅ 可配置 RBAC：24 个权限点（按模块分组）、自定义角色、角色权限勾选矩阵；内置老板（超级管理员，全部权限不可改）/ 财务 / 磅房文员 / 库管员；菜单、按钮、路由、接口统一按权限点控制；停用与改角色 10 秒内生效；防越权（只能授予自己有的权限、不能改自己的角色、保留最后一个管理员）；超温收货须有权限人现场账号密码授权并留痕；本人改密 |
+| 进销存 · 采购 | ✅ 往来单位档案（供应商 / 客户 / 两者，联系人、税号、账期）；采购订单 草稿 → 审批（下单人不能审批自己的单）→ 月台按单收货（单价与供应商以订单为准、件数不超订、可分批）→ 收齐自动完结，少送可关闭、未到货可作废；批次记录来源采购单行与供应商 |
 | V1.5 经营分析 | ✅ 自营批次真实净利（收入 − 采购 − 库租电费分摊 − 装卸费，在库按近 7 日成交价盯市）、干耗隐性折损与异常、压货保本 ≤15 天预警；冷间 2D 库位热力图（占用/库龄/效期/货主）；对账单分次收款、30 天账期逾期、未收款作废重出 |
 | V2.0 温控能耗 | ✅ 温湿度门磁 / 智能电表接入（设备令牌、批量幂等上报、迟到数据）；超温/低温（容差 + 持续时长 + 回差）、门未关、设备离线告警，温度告警须写处置说明，企业微信推送；电表累计读数 → 峰谷分时日电费（跨零点/断档不丢电量、换表识别）→ 两级分摊；开门温升冲击、单吨日制冷电耗；边缘采集端 `cmd/iot-collector`（落盘缓存、断网续传） |
 | 正式 Beta 前 | ⬜ 一家真实冷库试点：验证现场地磅仪表协议、条码机字库、网络环境 ⬜ 按试点反馈修正作业细节 |
@@ -33,7 +34,7 @@ backend/                Go 1.26 + Gin + pgx/v5 + shopspring/decimal
   internal/service      事务层：行锁 → 规则 → 改余额 → 写流水
   internal/middleware   JWT、权限点鉴权、X-Idempotency-Key 幂等
   internal/rbac         权限点目录、内置角色、角色/用户权限缓存
-  migrations/           0001 文档 DDL；0002 补充表与防护；0003 对账单；0004 应收；0005 IoT；0006 角色权限；seed/ 演示数据（勿用于生产）；down/ 回滚
+  migrations/           0001 文档 DDL；0002 补充表与防护；0003 对账单；0004 应收；0005 IoT；0006 角色权限；0007 往来单位与采购；seed/ 演示数据（勿用于生产）；down/ 回滚
 frontend/               npm workspaces
   packages/shared-core  decimal.js 双单位计算、地磅帧解析、扫码枪识别（零 DOM，可复用到 PDA）
   apps/web-pc           React 19 + AntD 5 紧凑模式 + AG Grid 33 + TanStack Query 5 + Zustand 5
@@ -53,6 +54,8 @@ deploy/docker-compose.yml  TimescaleDB(PG16) + Redis + api + worker + nginx 园�
 | 基础资料 | `POST /api/v1/master/{rooms,locations,skus,owners}`、`POST /api/v1/master/locations/batch` | 仅老板（货主合同老板+财务）；唯一键冲突返回可读错误 |
 | 库内作业 | `POST /api/v1/inventory/move`、`/inventory/cycle-adjust` | 行锁 + MOVE / CYCLE_ADJUST 流水 |
 | 取消出库 | `POST /api/v1/outbound/cancel` | 释放 FEFO 软锁 |
+| 往来单位 | `GET/POST /api/v1/master/partners` · 基础资料 | 有未完结采购单的供应商不能停用或改为纯客户 |
+| 采购订单 | `GET/POST /api/v1/purchase/orders`、`GET /purchase/orders/:poNo`、`POST /purchase/orders/action`、`GET /purchase/open-lines` · 采购订单 | 只用于自营货主；仅草稿可改；审批 / 关闭需审批权限，作废只限无到货；收货时行锁采购单行，累加到货件重并自动推进状态 |
 | 3PL 月结 | `POST /api/v1/billing/statement/{preview,issue}`、`GET /billing/statements` | 出账在事务内重算并固化 JSON 明细；同货主同账期唯一 |
 | 应收 | `POST /api/v1/billing/statement/{receive,void}`、`GET /billing/receipts` | 分次收款不可超收；已收款不可作废；作废后解绑装卸费可重新出账 |
 | 经营分析 | `GET /api/v1/bi/batch-profit`、`GET /bi/room-heatmap/:roomId`、`GET /bi/overview` | 批次净利与保本天数；库位热力图；驾驶舱 30 日趋势 |
@@ -81,7 +84,7 @@ cd backend && go run ./cmd/simulator -db postgres://.../wms_sim -reset -days 75 
 ```
 
 在**专用仿真库**（`-reset` 会清空重建）里构建中型冷库：4 个冷间（冷冻×2、深冷、保鲜）约 500 个库位，自营 + 3 个 3PL 货主（零租 / 包托 / 包面积），12 个双单位商品，4 名人员。
-按业务时钟逐日经真实事务层跑：入库（含点数错误、中心温度超标授权、临期尾货、库满拒收）、FEFO 出库过磅（含按库龄的自然干耗、缺件、取消）、移库、周日盲盘、整月出账与回款。
+按业务时钟逐日经真实事务层跑：自营进货由采购员下单、老板审批后按采购单收货（尾车按剩余件数装，超 20 天未送齐关闭）；入库（含点数错误、中心温度超标授权、临期尾货、库满拒收）、FEFO 出库过磅（含按库龄的自然干耗、缺件、取消）、移库、周日盲盘、整月出账与回款。
 温控能耗经真实采集服务入库：每冷间 5 分钟温湿度门磁、15 分钟电表读数（1号冷冻间、深冷间独立表，其余走总表），电费由电表峰谷计费生成后做日终快照；注入总表换表、深冷间探头离线 2 小时、2号冷冻间压缩机跳机 3.5 小时、保鲜间门未关 24 分钟等事件。
 `-collector-config` 可输出采集端配置（含设备令牌与末状态），让 `iot-collector` 的模拟驱动接着历史数据实时上报。
 同一种子结果完全可复现。结束时自动对账，任一项不为 0 则退出码非 0：
@@ -93,11 +96,12 @@ cd backend && go run ./cmd/simulator -db postgres://.../wms_sim -reset -days 75 
 | 批次初始量 ⇄ 入库流水 / 温区 / 一位一托 | 主数据与库存一致 |
 | 快照 ⇄ 余额回推 | 日终快照可由当前余额与后续流水回推 |
 | 账单 = 分项之和 = 明细逐行之和；装卸费 ⇄ 绑定流水；已收 ⇄ 收款流水 | 月结账单与应收可审计 |
+| 采购到货 ⇄ 批次 / 状态 ⇄ 进度 / 成本 = 订单价 / 自营必关联采购单 | 采购单行累计到货 = 关联批次之和；状态与到货进度一致；批次成本取订单单价；自营入库（期初除外）都有采购单 |
 | FEFO（单内） | 同一出库单内按到期日先后拣货（跨单的全局 FEFO 由 `domain` 单测覆盖） |
 | 电量 ⇄ 读数差 / 分摊 ⇄ 电表电费 | 各电表逐日电量之和 = 累计读数差（含换表）；批次电费分摊 = 有货冷间独立表 + 总表电费 |
 | 告警起点 / 无漏报 / 不重叠 | 每条温度告警起点后持续超限满设定时长；任何持续超限满时长的区段都有告警覆盖；同冷间同类告警时间不重叠 |
 
-最近一次（75 天，种子 42）：238 车入库 683.4 吨、305 单出库 491.0 吨，6 张 3PL 账单（含分次回款与逾期），10.7 万条温控读数、16.1 万 kWh 电量，19 项对账全部为 0；另用种子 7（120 天）复核通过。
+最近一次（75 天，种子 42）：248 车入库 641.1 吨、286 单出库 459.9 吨，41 张采购单（采购员下单、老板审批，少送关闭 3 张），6 张 3PL 账单（含分次回款与逾期），10.7 万条温控读数、16.1 万 kWh 电量，23 项对账全部为 0。
 
 ## 温控采集端部署（冷库现场工控机）
 
@@ -142,7 +146,7 @@ API_URL=http://localhost:8000 npm run dev      # Vite 开发，/api 代理到后
 cd deploy && printf 'POSTGRES_PASSWORD=...\nJWT_SECRET=...至少32位...\n' > .env && docker compose --env-file .env up -d
 ```
 
-演示账号（`migrations/seed/demo_seed.sql`，生产勿导入）：`boss` / `dock1`，密码 `admin123`。`seed/demo_billing.sql` 为 3PL 货主构造上月数据，便于演示月结。
+演示账号（`migrations/seed/demo_seed.sql`，生产勿导入）：`boss` / `dock1`，密码 `admin123`；仿真库另有 `dock2`、`keeper1`、`finance1`、`buyer1`（自定义角色「采购员」），密码同为 `admin123`。`seed/demo_billing.sql` 为 3PL 货主构造上月数据，便于演示月结。
 
 ## 待办（按文档路线图）
 

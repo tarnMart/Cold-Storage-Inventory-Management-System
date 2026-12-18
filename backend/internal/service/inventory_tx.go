@@ -93,11 +93,13 @@ type InboundReq struct {
 	UnitPurchaseCost   decimal.Decimal `json:"unit_purchase_cost"`
 	SupervisorApproved bool            `json:"supervisor_approved"`
 	// 超温收货授权：操作人本人有 inbound.temp_override 权限即可；否则须现场由有权限的主管输入账号密码
-	ApproverUsername string        `json:"approver_username"`
-	ApproverPassword string        `json:"approver_password"`
-	IsInitInventory  bool          `json:"is_init_inventory"` // 期初赋码通道
-	InboundDate      string        `json:"inbound_date"`      // 期初可填预估入库日
-	Lines            []InboundLine `json:"lines"`
+	ApproverUsername string `json:"approver_username"`
+	ApproverPassword string `json:"approver_password"`
+	// 关联采购单行（自营）：单价、供应商以采购单为准，件数不得超出未到数量
+	POLineID        int64         `json:"po_line_id"`
+	IsInitInventory bool          `json:"is_init_inventory"` // 期初赋码通道
+	InboundDate     string        `json:"inbound_date"`      // 期初可填预估入库日
+	Lines           []InboundLine `json:"lines"`
 }
 
 type InboundLineResult struct {
@@ -180,13 +182,24 @@ func (s *InventoryService) ReceivePutaway(ctx context.Context, operatorID int64,
 			totalQty += ln.Qty
 			totalNet = totalNet.Add(domain.NetWeight(ln.GrossKg, ln.Qty, unitTare, ln.PalletTareKg))
 		}
+		var supplierID, poLine *int64
+		if r.POLineID != 0 {
+			if r.IsInitInventory {
+				return biz("期初赋码不能关联采购单")
+			}
+			price, sid, sname, err := poLineReceipt(ctx, tx, r.POLineID, r.OwnerID, r.SkuID, totalQty, totalNet)
+			if err != nil {
+				return err
+			}
+			r.UnitPurchaseCost, r.SupplierName, supplierID, poLine = price, sname, &sid, &r.POLineID
+		}
 		var batchID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO inv_batch (batch_no, owner_id, sku_id, supplier_name, inbound_order_no,
 			prod_date, exp_date, inbound_date, carriage_temp_c, cargo_center_temp_c, quarantine_cert_no,
-			unit_purchase_cost, init_qty, init_weight_kg, temp_override_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+			unit_purchase_cost, init_qty, init_weight_kg, temp_override_by, po_line_id, supplier_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
 			resp.BatchNo, r.OwnerID, r.SkuID, r.SupplierName, r.OrderNo, prod, exp, inDate,
-			r.CarriageTempC, r.CargoCenterTempC, r.QuarantineCertNo, r.UnitPurchaseCost, totalQty, totalNet, overrideBy).Scan(&batchID); err != nil {
+			r.CarriageTempC, r.CargoCenterTempC, r.QuarantineCertNo, r.UnitPurchaseCost, totalQty, totalNet, overrideBy, poLine, supplierID).Scan(&batchID); err != nil {
 			return err
 		}
 
