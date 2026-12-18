@@ -105,6 +105,7 @@ func main() {
 	must(store.Reload(bg))
 	must(s.buildMaster())
 	s.setupPurchase(store)
+	s.setupSales(store)
 	s.setupIoT(start)
 	log.Printf("仿真 %s → %s（%d 天），种子 %d", start.Format("2006-01-02"), end.Format("2006-01-02"), *days, *seed)
 
@@ -285,6 +286,7 @@ func (s *sim) runDay(day time.Time, n float64) {
 		s.cycleCount()
 	}
 	s.closeStalePOs(day)
+	s.closeStaleSOs(day)
 	s.electricityAndSnapshot(day)
 	if *verbose {
 		log.Printf("%s 入库 %d 车 出库 %d 单", day.Format("01-02"), trucks, orders)
@@ -428,8 +430,13 @@ func (s *sim) outbound(day time.Time) {
 		price = &p
 	}
 	op, manualP := s.operator()
-	alloc, err := s.inv.AllocateFEFO(s.ctx, service.AllocateReq{OwnerID: c.sku.owner, CustomerName: customers[s.pick(len(customers))],
-		VehiclePlate: fmt.Sprintf("粤%c·%05d", 'A'+rune(s.pick(20)), s.pick(100000)), Items: []service.AllocateItem{{SkuID: c.sku.id, Qty: qty, UnitSalePrice: price}}})
+	req := service.AllocateReq{OwnerID: c.sku.owner, CustomerName: customers[s.pick(len(customers))],
+		VehiclePlate: fmt.Sprintf("粤%c·%05d", 'A'+rune(s.pick(20)), s.pick(100000)), Items: []service.AllocateItem{{SkuID: c.sku.id, Qty: qty, UnitSalePrice: price}}}
+	if price != nil { // 自营：按销售单配货，客户与售价以订单为准
+		req.SONo, req.Items[0].Qty = s.soFor(c.sku, qty, *price, day)
+		req.CustomerName, req.Items[0].UnitSalePrice = "", nil
+	}
+	alloc, err := s.inv.AllocateFEFO(s.ctx, req)
 	if err != nil {
 		s.warn("配货失败 %s: %v", c.sku.code, err)
 		return
@@ -673,6 +680,17 @@ func (s *sim) reconcile(start, end time.Time) bool {
 		{"批次采购成本 = 采购单单价", `SELECT COUNT(*) FROM inv_batch b JOIN pur_order_line l ON l.id=b.po_line_id WHERE b.unit_purchase_cost <> l.unit_price`},
 		{"自营入库全部关联采购单", `SELECT COUNT(*) FROM inv_batch b JOIN base_owner o ON o.id=b.owner_id WHERE o.is_self_operated AND b.po_line_id IS NULL
 			AND NOT EXISTS (SELECT 1 FROM inv_ledger l WHERE l.batch_id=b.id AND l.tx_type='INIT_INVENTORY')`},
+		{"销售单行已发 ⇄ 出库流水（件数、重量、金额）", `SELECT COUNT(*) FROM so_order_line l, LATERAL (SELECT COALESCE(-SUM(g.change_qty),0) q, COALESCE(-SUM(g.change_weight_kg),0) w,
+			COALESCE(-SUM(g.change_weight_kg*g.unit_sale_price),0) amt, COUNT(g.id) n
+			FROM ob_order o JOIN inv_ledger g ON g.ref_order_no=o.order_no AND g.tx_type='OUTBOUND' AND g.sku_id=l.sku_id WHERE o.so_id=l.so_id) x
+			WHERE l.shipped_qty<>x.q OR l.shipped_weight_kg<>x.w OR ABS(l.shipped_amount-x.amt) > 0.005*GREATEST(x.n,1)`},
+		{"销售单行已配货 ⇄ 未发出库单预占", `SELECT COUNT(*) FROM so_order_line l WHERE l.allocated_qty <> COALESCE((SELECT SUM(a.locked_qty) FROM ob_allocation a
+			JOIN ob_order o ON o.id=a.order_id WHERE a.so_line_id=l.id AND o.status='ALLOCATED' AND NOT a.shipped),0)`},
+		{"销售单状态 ⇄ 发货进度", `SELECT COUNT(*) FROM so_order o, LATERAL (SELECT BOOL_AND(shipped_qty=order_qty) full_, BOOL_OR(shipped_qty>0) any_, BOOL_OR(allocated_qty>0) alloc_
+			FROM so_order_line WHERE so_id=o.id) x WHERE (o.status='SHIPPED' AND NOT x.full_) OR (o.status='APPROVED' AND x.any_)
+			OR (o.status='PARTIAL' AND (x.full_ OR NOT x.any_)) OR (o.status IN ('DRAFT','CANCELLED','CLOSED') AND x.alloc_)`},
+		{"出库售价 = 销售单单价", `SELECT COUNT(*) FROM ob_allocation a JOIN so_order_line l ON l.id=a.so_line_id WHERE a.unit_sale_price <> l.unit_price`},
+		{"自营出库全部关联销售单", `SELECT COUNT(*) FROM ob_order o JOIN base_owner w ON w.id=o.owner_id WHERE w.is_self_operated AND o.so_id IS NULL`},
 		{"账单合计 = 仓储+补差+超仓+装卸", `SELECT COUNT(*) FROM fin_statement WHERE total_amount <> storage_fee+min_charge_topup+overflow_fee+handling_fee`},
 		{"账单已收金额 ⇄ 收款流水之和", `SELECT COUNT(*) FROM fin_statement s WHERE s.paid_amount <> COALESCE((SELECT SUM(amount) FROM fin_receipt WHERE statement_id=s.id),0)
 			OR (s.status='PAID') <> (s.paid_amount = s.total_amount AND s.total_amount > 0)`},
@@ -766,6 +784,7 @@ func (s *sim) report(start, end time.Time) {
 	fmt.Printf("  库内作业        移库 %.0f 托，盘点 %.0f 托\n", st["移库托数"], st["盘点托数"])
 	fmt.Printf("  自营销售额      ¥ %.2f\n", st["自营销售额"])
 	s.purchaseReport()
+	s.salesReport()
 	fmt.Printf("  电费            ¥ %.2f / %.0f kWh（智能电表峰谷计费，已两级分摊到批次；换表 %.0f 次）\n", st["电费"], st["电量"], st["换表"])
 	fmt.Printf("  IoT 读数        %.0f 条\n", st["IoT读数"])
 	if rows, err := s.db.Query(s.ctx, `SELECT alarm_type, COUNT(*), COUNT(*) FILTER (WHERE acked_at IS NULL) FROM iot_alarm GROUP BY 1 ORDER BY 1`); err == nil {

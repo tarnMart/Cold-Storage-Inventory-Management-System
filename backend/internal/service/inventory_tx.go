@@ -260,8 +260,10 @@ func (s *InventoryService) ReceivePutaway(ctx context.Context, operatorID int64,
 // ---------- 出库①：FEFO 软锁预占 ----------
 
 type AllocateReq struct {
-	OwnerID      int64          `json:"owner_id"`
-	CustomerName string         `json:"customer_name"`
+	OwnerID      int64  `json:"owner_id"`
+	CustomerName string `json:"customer_name"`
+	// 关联销售单（自营）：货主、客户、售价以订单为准，件数不超过未发数量
+	SONo         string         `json:"so_no"`
 	VehiclePlate string         `json:"vehicle_plate"`
 	Items        []AllocateItem `json:"items"`
 }
@@ -288,12 +290,33 @@ type AllocateResp struct {
 func (s *InventoryService) AllocateFEFO(ctx context.Context, r AllocateReq) (*AllocateResp, error) {
 	resp := &AllocateResp{OrderNo: newNoAt("OB", nowFrom(ctx))}
 	err := inTx(ctx, s.DB, func(tx pgx.Tx) error {
+		var soID, customerID *int64
+		if r.SONo != "" {
+			sid, oid, cid, cname, err := soHeader(ctx, tx, r.SONo)
+			if err != nil {
+				return err
+			}
+			soID, customerID, r.OwnerID, r.CustomerName = &sid, &cid, oid, cname
+		}
 		var orderID int64
-		if err := tx.QueryRow(ctx, `INSERT INTO ob_order (order_no, owner_id, customer_name, vehicle_plate, created_at) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-			resp.OrderNo, r.OwnerID, r.CustomerName, r.VehiclePlate, nowFrom(ctx)).Scan(&orderID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO ob_order (order_no, owner_id, customer_name, vehicle_plate, created_at, so_id, customer_id) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+			resp.OrderNo, r.OwnerID, r.CustomerName, r.VehiclePlate, nowFrom(ctx), soID, customerID).Scan(&orderID); err != nil {
 			return err
 		}
+		seenSku := map[int64]bool{}
 		for _, it := range r.Items {
+			var soLine *int64
+			if soID != nil {
+				if seenSku[it.SkuID] {
+					return biz("同一商品请合并为一行")
+				}
+				seenSku[it.SkuID] = true
+				lid, price, err := soLineAllocate(ctx, tx, *soID, it.SkuID, it.Qty)
+				if err != nil {
+					return err
+				}
+				soLine, it.UnitSalePrice = &lid, &price
+			}
 			// 行锁锁住候选库存，防止并发一货两卖；ORDER BY id 保证加锁顺序一致避免死锁
 			rows, err := tx.Query(ctx, `SELECT b.id, b.batch_id, ib.exp_date, ib.inbound_date, l.loc_type='PICK_FACE', l.pick_priority,
 				b.qty, b.locked_qty, b.weight_kg, b.locked_weight_kg, ib.batch_no, l.loc_code, b.lpn_code
@@ -331,8 +354,8 @@ func (s *InventoryService) AllocateFEFO(ctx context.Context, r AllocateReq) (*Al
 					return err
 				}
 				var aid int64
-				if err := tx.QueryRow(ctx, `INSERT INTO ob_allocation (order_id, balance_id, sku_id, batch_id, locked_qty, locked_weight_kg, unit_sale_price)
-					VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, orderID, a.BalanceID, it.SkuID, a.BatchID, a.Qty, a.WeightKg, it.UnitSalePrice).Scan(&aid); err != nil {
+				if err := tx.QueryRow(ctx, `INSERT INTO ob_allocation (order_id, balance_id, sku_id, batch_id, locked_qty, locked_weight_kg, unit_sale_price, so_line_id)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, orderID, a.BalanceID, it.SkuID, a.BatchID, a.Qty, a.WeightKg, it.UnitSalePrice, soLine).Scan(&aid); err != nil {
 					return err
 				}
 				m := meta[a.BalanceID]
@@ -375,9 +398,10 @@ func (s *InventoryService) WeighShip(ctx context.Context, operatorID int64, r We
 	resp := &WeighShipResp{OrderNo: r.OrderNo}
 	err := inTx(ctx, s.DB, func(tx pgx.Tx) error {
 		var orderID, ownerID int64
+		var soID *int64
 		var status string
-		if err := tx.QueryRow(ctx, `SELECT id, owner_id, status FROM ob_order WHERE order_no=$1 FOR UPDATE`, r.OrderNo).
-			Scan(&orderID, &ownerID, &status); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id, owner_id, status, so_id FROM ob_order WHERE order_no=$1 FOR UPDATE`, r.OrderNo).
+			Scan(&orderID, &ownerID, &status, &soID); err != nil {
 			return biz("出库单不存在")
 		}
 		if status != "ALLOCATED" {
@@ -396,9 +420,10 @@ func (s *InventoryService) WeighShip(ctx context.Context, operatorID int64, r We
 			var lockW decimal.Decimal
 			var price *decimal.Decimal
 			var shipped bool
-			if err := tx.QueryRow(ctx, `SELECT balance_id, sku_id, batch_id, locked_qty, locked_weight_kg, unit_sale_price, shipped
+			var soLine *int64
+			if err := tx.QueryRow(ctx, `SELECT balance_id, sku_id, batch_id, locked_qty, locked_weight_kg, unit_sale_price, shipped, so_line_id
 				FROM ob_allocation WHERE id=$1 AND order_id=$2`, ln.AllocationID, orderID).
-				Scan(&balID, &skuID, &batchID, &lockQty, &lockW, &price, &shipped); err != nil {
+				Scan(&balID, &skuID, &batchID, &lockQty, &lockW, &price, &shipped, &soLine); err != nil {
 				return biz("预占明细 %d 不属于该单", ln.AllocationID)
 			}
 			if shipped {
@@ -448,6 +473,17 @@ func (s *InventoryService) WeighShip(ctx context.Context, operatorID int64, r We
 			if _, err := tx.Exec(ctx, `UPDATE ob_allocation SET shipped=TRUE WHERE id=$1`, ln.AllocationID); err != nil {
 				return err
 			}
+			if soLine != nil {
+				// 预占全部从"已配货"转出：实发计入已发，缺件差额回到"待发"可再次配货
+				amt := decimal.Zero
+				if price != nil {
+					amt = ln.NetKg.Mul(*price).Round(2)
+				}
+				if _, err := tx.Exec(ctx, `UPDATE so_order_line SET allocated_qty=allocated_qty-$2, shipped_qty=shipped_qty+$3,
+					shipped_weight_kg=shipped_weight_kg+$4, shipped_amount=shipped_amount+$5 WHERE id=$1`, *soLine, lockQty, ln.Qty, ln.NetKg, amt); err != nil {
+					return err
+				}
+			}
 			resp.TotalQty += ln.Qty
 			resp.TotalNetKg = resp.TotalNetKg.Add(ln.NetKg)
 			if price != nil {
@@ -463,6 +499,11 @@ func (s *InventoryService) WeighShip(ctx context.Context, operatorID int64, r We
 		}
 		if _, err := tx.Exec(ctx, `UPDATE ob_order SET status='SHIPPED' WHERE id=$1`, orderID); err != nil {
 			return err
+		}
+		if soID != nil {
+			if err := soRefreshStatus(ctx, tx, *soID); err != nil {
+				return err
+			}
 		}
 		if outRate.IsPositive() {
 			_, err := tx.Exec(ctx, `INSERT INTO fin_handling_charge (charge_no, owner_id, ref_order_no, charge_type, calc_basis_ton, unit_rate, amount, occurred_date)
@@ -493,8 +534,9 @@ func (s *InventoryService) CancelOrder(ctx context.Context, r CancelReq) (*Cance
 	resp := &CancelResp{OrderNo: r.OrderNo}
 	err := inTx(ctx, s.DB, func(tx pgx.Tx) error {
 		var orderID int64
+		var soID *int64
 		var status string
-		if err := tx.QueryRow(ctx, `SELECT id, status FROM ob_order WHERE order_no=$1 FOR UPDATE`, r.OrderNo).Scan(&orderID, &status); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id, status, so_id FROM ob_order WHERE order_no=$1 FOR UPDATE`, r.OrderNo).Scan(&orderID, &status, &soID); err != nil {
 			return biz("出库单不存在")
 		}
 		if status != "ALLOCATED" {
@@ -527,6 +569,17 @@ func (s *InventoryService) CancelOrder(ctx context.Context, r CancelReq) (*Cance
 				return err
 			}
 			resp.ReleasedQty += x.qty
+		}
+		if soID != nil {
+			// 配货量退回销售单
+			if _, err := tx.Exec(ctx, `UPDATE so_order_line l SET allocated_qty = l.allocated_qty - x.q FROM (
+				SELECT so_line_id, SUM(locked_qty)::int q FROM ob_allocation WHERE order_id=$1 AND NOT shipped AND so_line_id IS NOT NULL GROUP BY so_line_id) x
+				WHERE l.id=x.so_line_id`, orderID); err != nil {
+				return err
+			}
+			if err := soRefreshStatus(ctx, tx, *soID); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(ctx, `UPDATE ob_order SET status='CANCELLED' WHERE id=$1`, orderID)
 		return err

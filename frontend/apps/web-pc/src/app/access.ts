@@ -13,6 +13,7 @@ export const ROUTE_PERMS: Record<string, string[]> = {
   '/profit': ['profit.view'],
   '/billing': ['billing.view'],
   '/purchase': ['purchase.view'],
+  '/sales': ['sales.view'],
   '/master': [], // 基础资料登录即可查看，维护按钮另按权限显示
   '/users': ['sys.user', 'sys.role'],
 };
@@ -20,4 +21,4 @@ export const ROUTE_PERMS: Record<string, string[]> = {
 export const canRoute = (path: string) => { const p = ROUTE_PERMS[path]; return !p || p.length === 0 || can(...p); };
 
 /** 登录后落地页：按作业优先级取第一个有权限的页面 */
-export const homePath = () => ['/dashboard', '/inbound', '/outbound', '/purchase', '/inventory', '/billing', '/master'].find(canRoute) ?? '/master';
+export const homePath = () => ['/dashboard', '/inbound', '/outbound', '/sales', '/purchase', '/inventory', '/billing', '/master'].find(canRoute) ?? '/master';

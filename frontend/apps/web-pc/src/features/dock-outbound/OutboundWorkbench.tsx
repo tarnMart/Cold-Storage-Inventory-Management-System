@@ -3,12 +3,12 @@ import {
   App, Alert, Button, Card, Col, Descriptions, Divider, Empty, Form, Input, InputNumber, Progress, Result, Row, Select, Space, Steps, Table, Tag, Typography,
 } from 'antd';
 import { BarcodeOutlined, CheckCircleFilled, PrinterOutlined, RedoOutlined, ScanOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { D, amount, deviationPct, exceedsTolerance, kgToTon, sum } from '@cold/shared-core';
-import { api, newIdemKey } from '../../api/client';
+import { api, newIdemKey, type List } from '../../api/client';
 import { useActiveSkus, useOwners } from '../../api/hooks';
-import type { AllocateResp, PickLine, WeighShipResp } from '../../api/types';
+import type { AllocateResp, OpenSOLine, PickLine, WeighShipResp } from '../../api/types';
 import { useDock } from '../../stores/dock';
 import { ScalePanel } from '../../components/ScalePanel';
 import { PageHead } from '../../components/PageHead';
@@ -26,8 +26,19 @@ export function OutboundWorkbench() {
   const { data: owners } = useOwners();
   const { data: skus } = useActiveSkus(ownerId);
   const sku = skus?.find((s) => s.id === skuId);
+  // 自营货主按销售单配货：客户、售价、商品以订单为准，件数不超过未发数量（服务端同样强制）
+  const owner = owners?.find((o) => o.id === ownerId);
+  const soLineId: number | undefined = Form.useWatch('so_line_id', form);
+  const openSO = useQuery({ queryKey: ['so-open-lines', ownerId], enabled: !!owner?.is_self_operated,
+    queryFn: () => api.get<List<OpenSOLine>>(`/api/v1/sales/open-lines?owner_id=${ownerId}`), select: (d) => d.items });
+  const soLine = openSO.data?.find((l) => l.id === soLineId);
+  const pickSOLine = (id?: number) => {
+    const l = openSO.data?.find((x) => x.id === id);
+    if (l) form.setFieldsValue({ sku_id: l.sku_id, unit_sale_price: l.unit_price, customer_name: l.customer_name, qty: Math.min(l.open_qty, l.available_qty) || undefined });
+    else form.setFieldsValue({ unit_sale_price: undefined, customer_name: undefined });
+  };
   const [order, setOrder] = useState<AllocateResp | null>(null);
-  const [meta, setMeta] = useState<{ customer?: string; plate?: string; price?: string }>({});
+  const [meta, setMeta] = useState<{ customer?: string; plate?: string; price?: string; so?: string }>({});
   const [checks, setChecks] = useState<Record<number, Check>>({});
   const [current, setCurrent] = useState<number | null>(null);
   const [scanText, setScanText] = useState('');
@@ -40,14 +51,15 @@ export function OutboundWorkbench() {
     mutationFn: async () => {
       const v = await form.validateFields().catch(() => null);
       if (!v) throw new Error('请完善标红的必填项');
-      setMeta({ customer: v.customer_name, plate: v.vehicle_plate, price: v.unit_sale_price ? String(v.unit_sale_price) : undefined });
+      setMeta({ customer: v.customer_name, plate: v.vehicle_plate, price: v.unit_sale_price ? String(v.unit_sale_price) : undefined, so: soLine?.so_no });
+      if (soLine && v.qty > soLine.open_qty) throw new Error(`超出销售单未发数量：最多 ${soLine.open_qty} 件`);
       return api.post<AllocateResp>('/api/v1/outbound/allocate-fefo', {
-        owner_id: v.owner_id, customer_name: v.customer_name, vehicle_plate: v.vehicle_plate,
+        owner_id: v.owner_id, customer_name: v.customer_name, vehicle_plate: v.vehicle_plate, so_no: soLine?.so_no ?? '',
         items: [{ sku_id: v.sku_id, qty: v.qty, unit_sale_price: v.unit_sale_price ? String(v.unit_sale_price) : null }],
       }, allocKey.current);
     },
     onSuccess: (r) => {
-      setOrder(r); setDone(null); setCurrent(null); allocKey.current = newIdemKey();
+      setOrder(r); setDone(null); setCurrent(null); allocKey.current = newIdemKey(); qc.invalidateQueries({ queryKey: ['so-open-lines'] });
       setChecks(Object.fromEntries(r.picks.map((p) => [p.allocation_id, { scanned: false, qty: p.qty, net_kg: '' }])));
       message.success(`已按 FEFO 锁定 ${r.picks.length} 个托盘`);
     },
@@ -115,7 +127,7 @@ export function OutboundWorkbench() {
       `<tr><td>${i + 1}</td><td><b>${esc(p.loc_code)}</b></td><td>${esc(p.lpn_code)}</td><td>${esc(p.batch_no)}</td><td>${esc(p.exp_date)}</td><td class="num">${esc(p.qty)}</td><td class="num">${esc(D(p.est_weight_kg).toFixed(1))}</td><td>□</td></tr>`).join('');
     printHtml(`拣货单 ${order.order_no}`, `
       <h1>FEFO 波次拣货单</h1>
-      <div class="meta"><span>单号：${esc(order.order_no)}</span><span>商品：${esc(sku?.sku_name ?? '')}</span><span>客户：${esc(meta.customer ?? '-')}</span><span>车牌：${esc(meta.plate ?? '-')}</span><span>打印：${esc(dayjs().format('MM-DD HH:mm'))}</span></div>
+      <div class="meta"><span>单号：${esc(order.order_no)}</span><span>商品：${esc(sku?.sku_name ?? '')}</span><span>客户：${esc(meta.customer ?? '-')}</span>${meta.so ? `<span>销售单：${esc(meta.so)}</span>` : ''}<span>车牌：${esc(meta.plate ?? '-')}</span><span>打印：${esc(dayjs().format('MM-DD HH:mm'))}</span></div>
       <table><thead><tr><th>#</th><th>库位</th><th>托盘 LPN</th><th>批次</th><th>到期</th><th>件数</th><th>估重 kg</th><th>已取</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="total">共 ${picks.length} 托 / ${esc(picks.reduce((a, p) => a + p.qty, 0))} 件</div>
       <div class="sign"><span>拣货人：__________</span><span>复核人：__________</span></div>`);
@@ -129,7 +141,7 @@ export function OutboundWorkbench() {
     title: '取消本出库单？', content: '将释放全部 FEFO 锁定库存，已扫码/过磅记录会丢弃。', okText: '取消出库单', okButtonProps: { danger: true }, cancelText: '返回',
     onOk: () => cancel.mutateAsync(),
   });
-  const restart = () => { setOrder(null); setDone(null); setChecks({}); setCurrent(null); form.resetFields(['qty', 'customer_name', 'vehicle_plate', 'unit_sale_price']); };
+  const restart = () => { setOrder(null); setDone(null); setChecks({}); setCurrent(null); form.resetFields(['qty', 'customer_name', 'vehicle_plate', 'unit_sale_price', 'so_line_id']); qc.invalidateQueries({ queryKey: ['so-open-lines'] }); };
 
   return (
     <div className="page">
@@ -140,12 +152,21 @@ export function OutboundWorkbench() {
       {!order && (
         <Card size="small" title="出库开单">
           <Form form={form} layout="vertical" initialValues={{ owner_id: 1 }} requiredMark="optional">
+            {owner?.is_self_operated && (
+              <Row gutter={12}>
+                <Col span={14}><Form.Item name="so_line_id" label="按销售单发货" tooltip="自营出货按销售单配货：客户、售价以订单为准，件数不能超过未发数量"
+                  extra={soLine ? <span>{soLine.customer_name} · 订 {soLine.order_qty} 件，已发 {soLine.shipped_qty}{soLine.allocated_qty ? `、配货中 ${soLine.allocated_qty}` : ''}，
+                    <b style={{ color: '#d97706' }}>本车最多 {soLine.open_qty} 件</b>（可用库存 {soLine.available_qty}）{soLine.delivery_address ? ` · 送 ${soLine.delivery_address}` : ''}</span>
+                    : openSO.data?.length === 0 ? '暂无待发货的销售单（不选即为现场零售，需手填客户与单价）' : '不选即为现场零售，需手填客户与单价'}>
+                  <Select allowClear showSearch optionFilterProp="label" placeholder="选择待发货的销售单行" onChange={pickSOLine} loading={openSO.isLoading}
+                    options={openSO.data?.map((l) => ({ value: l.id, label: `${l.so_no} · ${l.customer_name} · ${l.sku_name} · 待发 ${l.open_qty} 件${l.available_qty < l.open_qty ? `（库存仅 ${l.available_qty}）` : ''}` }))} /></Form.Item></Col>
+              </Row>)}
             <Row gutter={12}>
-              <Col span={4}><Form.Item name="owner_id" label="货主" rules={[{ required: true }]}><Select options={owners?.map((o) => ({ value: o.id, label: o.owner_name }))} onChange={() => form.setFieldValue('sku_id', undefined)} /></Form.Item></Col>
-              <Col span={6}><Form.Item name="sku_id" label="商品" rules={[{ required: true, message: '请选择商品' }]}><Select showSearch optionFilterProp="label" options={skus?.map((s) => ({ value: s.id, label: `${s.sku_code} ${s.sku_name}` }))} /></Form.Item></Col>
-              <Col span={3}><Form.Item name="qty" label="出库件数" rules={[{ required: true, message: '必填' }]}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
-              <Col span={3}><Form.Item name="unit_sale_price" label="销售单价 元/kg"><InputNumber min={0} stringMode style={{ width: '100%' }} /></Form.Item></Col>
-              <Col span={4}><Form.Item name="customer_name" label="客户"><Input /></Form.Item></Col>
+              <Col span={4}><Form.Item name="owner_id" label="货主" rules={[{ required: true }]}><Select options={owners?.map((o) => ({ value: o.id, label: o.owner_name }))} onChange={() => form.setFieldsValue({ sku_id: undefined, so_line_id: undefined, unit_sale_price: undefined, customer_name: undefined })} /></Form.Item></Col>
+              <Col span={6}><Form.Item name="sku_id" label="商品" rules={[{ required: true, message: '请选择商品' }]}><Select showSearch optionFilterProp="label" disabled={!!soLine} options={skus?.map((s) => ({ value: s.id, label: `${s.sku_code} ${s.sku_name}` }))} /></Form.Item></Col>
+              <Col span={3}><Form.Item name="qty" label="出库件数" rules={[{ required: true, message: '必填' }]}><InputNumber min={1} max={soLine?.open_qty} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+              <Col span={3}><Form.Item name="unit_sale_price" label="销售单价 元/kg"><InputNumber min={0} stringMode disabled={!!soLine} style={{ width: '100%' }} /></Form.Item></Col>
+              <Col span={4}><Form.Item name="customer_name" label="客户"><Input disabled={!!soLine} /></Form.Item></Col>
               <Col span={4}><Form.Item name="vehicle_plate" label="提货车牌"><Input placeholder="粤B·12345" /></Form.Item></Col>
             </Row>
             <Button type="primary" icon={<ThunderboltOutlined />} loading={allocate.isPending} onClick={() => allocate.mutate()}>FEFO 自动配货并锁库</Button>
@@ -157,7 +178,7 @@ export function OutboundWorkbench() {
       {order && !done && (
         <Row gutter={12} align="top">
           <Col xs={24} xl={17}>
-            <Card size="small" title={<Space>拣货复核清单<Tag className="mono">{order.order_no}</Tag></Space>}
+            <Card size="small" title={<Space>拣货复核清单<Tag className="mono">{order.order_no}</Tag>{meta.so && <Tag color="blue" className="mono">销售单 {meta.so}</Tag>}{meta.customer && <span style={{ fontWeight: 400, color: '#64748b' }}>{meta.customer}</span>}</Space>}
               extra={<Space><Button size="small" icon={<PrinterOutlined />} onClick={printPickList}>打印拣货单</Button><Input size="small" prefix={<ScanOutlined />} placeholder="无扫码枪时手输托盘码回车" value={scanText} style={{ width: 240 }}
                 onChange={(e) => setScanText(e.target.value)} onPressEnter={() => { handleScan(scanText); setScanText(''); }} /></Space>}>
               <Table<PickLine> rowKey="allocation_id" size="small" pagination={false} dataSource={picks}
@@ -220,6 +241,7 @@ export function OutboundWorkbench() {
             <Descriptions size="small" column={3} bordered>
               <Descriptions.Item label="单号"><span className="mono">{done.order_no}</span></Descriptions.Item>
               <Descriptions.Item label="客户">{meta.customer || '-'}</Descriptions.Item>
+              {meta.so && <Descriptions.Item label="销售单"><span className="mono">{meta.so}</span></Descriptions.Item>}
               <Descriptions.Item label="车牌">{meta.plate || '-'}</Descriptions.Item>
               <Descriptions.Item label="商品">{sku?.sku_name}</Descriptions.Item>
               <Descriptions.Item label="件数">{done.total_qty}</Descriptions.Item>

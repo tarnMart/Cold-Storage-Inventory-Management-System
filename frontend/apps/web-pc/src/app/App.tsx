@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { App as AntApp, Avatar, Badge, Button, ConfigProvider, Dropdown, Layout, Menu, Result, Space, Tooltip, type MenuProps } from 'antd';
 import {
   AuditOutlined, DashboardOutlined, DatabaseOutlined, ExportOutlined, ImportOutlined, LogoutOutlined,
-  AccountBookOutlined, BellOutlined, KeyOutlined, ShoppingCartOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
+  AccountBookOutlined, BellOutlined, KeyOutlined, ShoppingCartOutlined, FileTextOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import zhCN from 'antd/locale/zh_CN';
 import 'dayjs/locale/zh-cn';
@@ -24,6 +24,7 @@ import { ScaleAuditPage } from '../features/analytics-bi/ScaleAuditPage';
 import { ProfitPage } from '../features/analytics-bi/ProfitPage';
 import { IoTPage } from '../features/iot/IoTPage';
 import { PurchasePage } from '../features/purchase/PurchasePage';
+import { SalesPage } from '../features/sales/SalesPage';
 import { useActiveAlarms } from '../features/iot/api';
 import { MasterDataPage } from '../features/master-data/MasterDataPage';
 import { BillingPage } from '../features/billing/BillingPage';
@@ -46,6 +47,7 @@ const MENU: MenuItem[] = [
   { key: '/dashboard', icon: <DashboardOutlined />, label: '经营驾驶舱' },
   { type: 'group' as const, label: '进销存', children: [
     { key: '/purchase', icon: <ShoppingCartOutlined />, label: '采购订单' },
+    { key: '/sales', icon: <FileTextOutlined />, label: '销售订单' },
   ] },
   { type: 'group' as const, label: '月台作业', children: [
     { key: '/inbound', icon: <ImportOutlined />, label: '入库抄码' },
@@ -139,6 +141,7 @@ function Shell() {
             <Route path="/master" element={<MasterDataPage />} />
             <Route path="/billing" element={guard('/billing', <BillingPage />)} />
             <Route path="/purchase" element={guard('/purchase', <PurchasePage />)} />
+            <Route path="/sales" element={guard('/sales', <SalesPage />)} />
             <Route path="/users" element={guard('/users', <UsersPage />)} />
             <Route path="*" element={<Navigate to={homePath()} replace />} />
           </Routes>

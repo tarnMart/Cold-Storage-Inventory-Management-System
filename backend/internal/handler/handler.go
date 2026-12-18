@@ -201,6 +201,27 @@ func (a *API) Register(r *gin.Engine) {
 		return a.Pur.Action(ctx(c), uid(c), mw.ClaimsOf(c).Role, r)
 	}))
 
+	// 进销存 · 销售订单
+	authed.GET("/sales/orders", can("sales.view"), a.list(a.Query.SalesOrders))
+	authed.GET("/sales/orders/:soNo", can("sales.view"), func(c *gin.Context) {
+		v, err := a.Query.SalesOrderDetail(c)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, v)
+	})
+	authed.GET("/sales/open-lines", can("outbound.allocate", "sales.view"), a.list(a.Query.OpenSOLines))
+	authed.POST("/sales/orders", can("sales.edit"), postJSON(func(c *gin.Context, r service.SOReq) (map[string]any, error) {
+		return a.Pur.SaveSO(ctx(c), uid(c), r)
+	}))
+	authed.POST("/sales/orders/action", can("sales.approve", "sales.edit"), postJSON(func(c *gin.Context, r service.SOActionReq) (map[string]any, error) {
+		if r.Action != "cancel" && !a.RBAC.Has(mw.ClaimsOf(c).Role, "sales.approve") {
+			return nil, &service.BizError{Msg: "无权限：审批 / 关闭销售单需要「审批 / 关闭销售订单」权限"}
+		}
+		return a.Pur.SOAction(ctx(c), uid(c), mw.ClaimsOf(c).Role, r)
+	}))
+
 	// 3PL 月结与应收
 	authed.GET("/billing/statements", can("billing.view"), a.list(a.Query.Statements))
 	authed.GET("/billing/receipts", can("billing.view"), a.list(a.Query.Receipts))

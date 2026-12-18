@@ -29,6 +29,9 @@ var Catalog = []Perm{
 	{"purchase.view", "采购", "查看采购订单", "含采购单价"},
 	{"purchase.edit", "采购", "新建 / 编辑采购订单", "只能编辑草稿"},
 	{"purchase.approve", "采购", "审批 / 关闭采购订单", "不能审批自己下的单（超级管理员除外）"},
+	{"sales.view", "销售", "查看销售订单", "含销售单价"},
+	{"sales.edit", "销售", "新建 / 编辑销售订单", "只能编辑草稿"},
+	{"sales.approve", "销售", "审批 / 关闭销售订单", "不能审批自己下的单（超级管理员除外）"},
 	{"profit.view", "经营与财务", "批次真实净利", "含采购成本与利润，敏感"},
 	{"billing.view", "经营与财务", "查看对账单与应收", ""},
 	{"billing.issue", "经营与财务", "出账", "确认出具 3PL 月结对账单"},
@@ -69,7 +72,7 @@ var Builtin = []struct {
 }{
 	{"BOSS", "老板", "超级管理员：全部权限，不可修改", true, nil},
 	{"FINANCE", "财务", "驾驶舱、对账单与收款、计费合同、净利与风控报表", false,
-		[]string{"dashboard.view", "inventory.view", "audit.view", "iot.view", "profit.view", "billing.view", "billing.issue", "billing.receive", "master.owner", "purchase.view"}},
+		[]string{"dashboard.view", "inventory.view", "audit.view", "iot.view", "profit.view", "billing.view", "billing.issue", "billing.receive", "master.owner", "purchase.view", "sales.view"}},
 	{"DOCK_CLERK", "磅房文员", "月台入库 / 出库 / 期初赋码 / 库内作业", false,
 		[]string{"dashboard.view", "inbound.receive", "inbound.init", "outbound.allocate", "outbound.ship", "outbound.cancel", "inventory.view", "inventory.move", "inventory.adjust", "iot.view"}},
 	{"KEEPER", "库管员", "库存台账、移库、盘点、温控告警处置", false,

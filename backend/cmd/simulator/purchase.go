@@ -14,6 +14,7 @@ import (
 type purRig struct {
 	svc       *service.PurchaseService
 	buyer     int64
+	seller    int64
 	suppliers map[string]int64 // 品类 → 供应商
 	customers []int64
 }

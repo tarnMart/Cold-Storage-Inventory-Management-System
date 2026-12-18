@@ -15,3 +15,5 @@ export interface Partner { id: number; partner_code: string; partner_name: strin
   address: string | null; tax_no: string | null; payment_days: number; remark: string | null; status: number; po_count: number }
 export interface OpenPOLine { id: number; po_no: string; line_no: number; supplier_name: string; sku_id: number; sku_code: string; sku_name: string; order_qty: number;
   received_qty: number; remaining_qty: number; unit_price: string; expected_date: string | null }
+export interface OpenSOLine { id: number; so_no: string; line_no: number; customer_id: number; customer_name: string; delivery_date: string | null; delivery_address: string | null;
+  sku_id: number; sku_code: string; sku_name: string; order_qty: number; allocated_qty: number; shipped_qty: number; open_qty: number; unit_price: string; available_qty: number }
