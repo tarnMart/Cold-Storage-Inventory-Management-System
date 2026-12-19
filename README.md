@@ -70,7 +70,7 @@ deploy/docker-compose.yml  TimescaleDB(PG16) + Redis + api + worker + nginx 园�
 | 电表电费 | `worker` · `GET /api/v1/iot/{energy,tariff}` | 相邻读数电量按时间摊入每小时再乘峰谷电价；读数回退视为换表；手工电费单（MANUAL）优先不覆盖；独立表冷间直取，其余走总表按容积×权重分摊 |
 | IoT 设备 | `GET/POST /api/v1/master/devices`、`/devices/rotate-token` · 基础资料 | 仅老板；令牌只显示一次，库里只存 SHA-256 |
 | 用户与权限 | `GET/POST /api/v1/sys/users`、`GET /sys/permissions`、`GET/POST /sys/roles`、`POST /sys/roles/delete`、`GET /auth/me`、`POST /auth/password` | 每次请求按库里用户状态与角色鉴权（10 秒缓存，变更即失效）；非管理员只能授予/分配自己拥有的权限；内置角色不可删，有用户的角色不可删；不能停用自己、不能降级最后一个超级管理员；密码 ≥ 8 位 bcrypt |
-| 防护 | — | 全接口 JWT + 权限点；过账接口强制幂等键（短锁 + 结果落库重放）；`inv_ledger` 数据库触发器禁止 UPDATE/DELETE；CHECK 零负库存 |
+| 防护 | — | 全接口 JWT（浏览器用 `X-Auth-Token` 头传令牌，兼容 `Authorization: Bearer`；只有本系统返回的 401 才会清除登录态）+ 权限点；过账接口强制幂等键（短锁 + 结果落库重放）；`inv_ledger` 数据库触发器禁止 UPDATE/DELETE；CHECK 零负库存 |
 | 外设 | `src/hardware/` | Web Serial 地磅（通用 ASCII / ST-US 标志 / XK3190 逆序帧，字符串精度）、键盘楔扫码枪(<30ms)、TSPL 托盘标打印桥（不可用时降级浏览器打印） |
 
 ## 对原文档的修正与补充
@@ -154,6 +154,8 @@ API_URL=http://localhost:8000 npm run dev      # Vite 开发，/api 代理到后
 # 私有化部署
 cd deploy && printf 'POSTGRES_PASSWORD=...\nJWT_SECRET=...至少32位...\n' > .env && docker compose --env-file .env up -d
 ```
+
+前端构建产物使用相对路径（`base: './'`），接口地址按页面所在目录拼接，可直接部署在反向代理子路径或预览网关之后（如 `/wms/`、`/sandbox/v1/preview/8000/`）。
 
 演示账号（`migrations/seed/demo_seed.sql`，生产勿导入）：`boss` / `dock1`，密码 `admin123`；仿真库另有 `dock2`、`keeper1`、`finance1`、`buyer1`（自定义角色「采购员」）、`sales1`（自定义角色「业务员」）、`keeper1`（库管，含退货质检），密码同为 `admin123`。`seed/demo_billing.sql` 为 3PL 货主构造上月数据，便于演示月结。
 

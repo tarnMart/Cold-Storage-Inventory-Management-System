@@ -25,20 +25,35 @@ func IssueToken(secret []byte, uid int64, role string, ownerID int64) (string, e
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(secret)
 }
 
+// TokenHeader 是浏览器端传令牌的请求头。部署在反向代理 / 预览网关之后时，Authorization 头可能被网关
+// 当作自己的凭证截留或改写，所以前端用独立的头；Authorization: Bearer 仍兼容（脚本、第三方调用）。
+const TokenHeader = "X-Auth-Token"
+
+// AuthCode 标记"本系统判定的未登录"，前端只在看到它时才清除登录态，网关自己返回的 401 不会把用户踢下线。
+const AuthCode = "WMS_AUTH"
+
+func unauthorized(c *gin.Context, msg string) {
+	c.Header("X-WMS-Auth", "required")
+	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": msg, "code": AuthCode})
+}
+
 // Auth 校验令牌后以库里的用户状态与角色为准：停用、改角色在缓存 TTL（10 秒）内生效，不必等令牌过期。
 func Auth(secret []byte, store *rbac.Store) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		raw := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
+		raw := c.GetHeader(TokenHeader)
+		if raw == "" {
+			raw = strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
+		}
 		claims := &Claims{}
 		_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) { return secret, nil },
 			jwt.WithValidMethods([]string{"HS256"}))
 		if err != nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "未登录或登录已过期"})
+			unauthorized(c, "未登录或登录已过期")
 			return
 		}
 		role, active, err := store.User(c.Request.Context(), claims.UserID)
 		if err != nil || !active {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "账号已停用或不存在"})
+			unauthorized(c, "账号已停用或不存在")
 			return
 		}
 		claims.Role = role
