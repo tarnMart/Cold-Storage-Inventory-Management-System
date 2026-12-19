@@ -157,7 +157,7 @@ cd deploy && printf 'POSTGRES_PASSWORD=...\nJWT_SECRET=...至少32位...\n' > .e
 
 前端构建产物使用相对路径（`base: './'`），接口地址按页面所在目录拼接，可直接部署在反向代理子路径或预览网关之后（如 `/wms/`、`/sandbox/v1/preview/8000/`）。
 
-演示账号（`migrations/seed/demo_seed.sql`，生产勿导入）：`boss` / `dock1`，密码 `admin123`；仿真库另有 `dock2`、`keeper1`、`finance1`、`buyer1`（自定义角色「采购员」）、`sales1`（自定义角色「业务员」）、`keeper1`（库管，含退货质检），密码同为 `admin123`。`seed/demo_billing.sql` 为 3PL 货主构造上月数据，便于演示月结。
+演示账号（`migrations/seed/demo_seed.sql`，生产勿导入）：`boss` / `dock1`，密码 `admin123`；仿真库另有 `dock2`、`finance1`、`buyer1`（自定义角色「采购员」）、`sales1`（自定义角色「业务员」）、`keeper1`（库管，含退货质检），密码同为 `admin123`。`seed/demo_billing.sql` 为 3PL 货主构造上月数据，便于演示月结。
 
 ## 待办（按文档路线图）
 
