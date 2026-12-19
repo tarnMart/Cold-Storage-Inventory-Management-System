@@ -54,6 +54,8 @@ export function BalancePage() {
     { field: 'batch_no', headerName: '批次', width: 200, cellClass: 'mono' },
     { field: 'loc_code', headerName: '库位', width: 140, cellClass: 'mono' },
     { field: 'lpn_code', headerName: 'LPN', width: 140, cellClass: 'mono' },
+    { field: 'inv_status', headerName: '状态', width: 80, cellRenderer: (p: { value?: string; node: { rowPinned?: string } }) => (p.node.rowPinned || !p.value ? null
+      : p.value === 'AVAILABLE' ? <span style={{ color: '#94a3b8' }}>可售</span> : <Tag color={p.value === 'HOLD' ? 'orange' : 'red'} bordered={false}>{({ HOLD: '待检', DAMAGED: '报损' } as Record<string, string>)[p.value] ?? p.value}</Tag>) },
     { field: 'qty', headerName: '件数', width: 80, type: 'rightAligned', cellClass: 'mono' },
     { field: 'locked_qty', headerName: '锁定', width: 70, type: 'rightAligned', cellRenderer: (p: { value: number; node: { rowPinned?: string } }) => (p.node.rowPinned ? p.value : p.value ? <Tag color="blue" bordered={false}>{p.value}</Tag> : <span style={{ color: '#cbd5e1' }}>0</span>) },
     { field: 'weight_kg', headerName: '实重 kg', width: 110, type: 'rightAligned', cellClass: 'mono' },

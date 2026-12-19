@@ -139,11 +139,7 @@ func TestPartnerLedger(t *testing.T) {
 	if _, err := ps.SOAction(ctx, 1, "BOSS", SOActionReq{SoNo: soNo, Action: "approve"}); !isBiz(err) {
 		t.Fatal("超信用额度应拦截")
 	}
-	if _, err := db.Exec(ctx, `UPDATE sys_user SET role='FINANCE' WHERE id=3`); err != nil {
-		t.Fatal(err)
-	}
-	store.InvalidateUser(3)
-	if _, err := ps.SOAction(ctx, 3, "FINANCE", SOActionReq{SoNo: soNo, Action: "approve", OverrideCredit: true}); !isBiz(err) {
+	if _, err := ps.SOAction(ctx, 2, "FINANCE", SOActionReq{SoNo: soNo, Action: "approve", OverrideCredit: true}); !isBiz(err) {
 		t.Fatal("非超级管理员不能超额放行")
 	}
 	if _, err := ps.SOAction(ctx, 1, "BOSS", SOActionReq{SoNo: soNo, Action: "approve", OverrideCredit: true}); err != nil {

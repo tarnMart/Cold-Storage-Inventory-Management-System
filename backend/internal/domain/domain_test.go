@@ -130,6 +130,14 @@ func TestProfitAndBreakEven(t *testing.T) {
 	if !p.NetProfit.Equal(d("8650")) || !p.ShrinkKg.Equal(d("13.5")) || !p.ShrinkLoss.Equal(d("378")) {
 		t.Fatalf("%+v", p)
 	}
+	// 退给供应商 100kg 不计采购成本；报损 20kg 单列不算干耗：干耗 = 2500 − 100 − 2366.5 − 20 = 13.5
+	p = CalcBatchProfit(BatchProfitInput{
+		SalesRevenue: d("76000"), InitWeightKg: d("2500"), UnitCost: d("28"), HoldingCost: d("1200"), HandlingCost: d("150"),
+		ShippedWeightKg: d("2366.5"), SupplierReturnKg: d("100"), DamageKg: d("20"),
+	})
+	if !p.NetProfit.Equal(d("7450")) || !p.ShrinkKg.Equal(d("13.5")) || !p.DamageLoss.Equal(d("560")) {
+		t.Fatalf("退货与报损: %+v", p)
+	}
 	days, ok := BreakEvenDays(d("30"), d("28"), d("2500"), d("3000"), d("100"))
 	if !ok || days != 20 {
 		t.Fatal(days)

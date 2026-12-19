@@ -14,6 +14,7 @@ interface Row {
   init_weight_kg: string; shipped_kg: string; eod_weight_kg: string; unit_cost: string; ref_price: string; revenue: string; purchase_cost: string;
   holding_cost: string; handling_cost: string; net_profit: string; margin_pct: string; shrink_kg: string; shrink_rate_pct: string; shrink_loss: string;
   shrink_abnormal: boolean; break_even_days: number | null; break_even_alert: boolean;
+  cust_return_kg: string; supplier_return_kg: string; damage_kg: string; damage_loss: string;
 }
 const money = (v: string | number, dp = 0) => `¥${D(v).toNumber().toLocaleString('zh-CN', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
 const g = (a: string, b: string) => new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: a }, { offset: 1, color: b }]);
@@ -90,7 +91,12 @@ export function ProfitPage() {
                   sorter: (a, b) => D(a.net_profit).cmp(b.net_profit), render: (v, r) => <b className="mono" style={{ color: D(v).isNegative() ? '#dc2626' : '#0f172a' }}>{money(v)}{!r.cleared && <sup style={{ color: '#94a3b8' }}> 估</sup>}</b> },
                 { title: '净利率', dataIndex: 'margin_pct', align: 'right', sorter: (a, b) => D(a.margin_pct).cmp(b.margin_pct),
                   render: (v) => <Tag color={D(v).isNegative() ? 'red' : D(v).greaterThan(15) ? 'green' : 'default'} bordered={false}>{v}%</Tag> },
-                { title: '干耗', dataIndex: 'shrink_rate_pct', align: 'right', render: (v, r) => <Space size={4}><span className="mono">{v}%</span>{r.shrink_abnormal && <Tag color="orange" bordered={false}>异常</Tag>}</Space> },
+                { title: '干耗', dataIndex: 'shrink_rate_pct', align: 'right', render: (v, r) => <Space size={4}><span className="mono">{v}%</span>{r.shrink_abnormal && <Tag color="orange" bordered={false}>异常</Tag>}
+                  {(Number(r.cust_return_kg) > 0 || Number(r.supplier_return_kg) > 0 || Number(r.damage_kg) > 0) && <Tooltip title={<div>
+                    {Number(r.cust_return_kg) > 0 && <div>客户退回 {Number(r.cust_return_kg).toFixed(1)} kg（已从净发货中扣除）</div>}
+                    {Number(r.supplier_return_kg) > 0 && <div>退给供应商 {Number(r.supplier_return_kg).toFixed(1)} kg（不计采购成本）</div>}
+                    {Number(r.damage_kg) > 0 && <div>质检报损 {Number(r.damage_kg).toFixed(1)} kg · 折损 {money(r.damage_loss)}（不计入干耗）</div>}</div>}>
+                    <Tag color={Number(r.damage_kg) > 0 ? 'red' : 'geekblue'} bordered={false}>{Number(r.damage_kg) > 0 ? '报损' : '退货'}</Tag></Tooltip>}</Space> },
                 { title: '保本天数', dataIndex: 'break_even_days', align: 'right', render: (v, r) => (r.cleared ? <span style={{ color: '#cbd5e1' }}>—</span> : v === null ? '-' :
                   <Tag color={r.break_even_alert ? 'red' : v < 45 ? 'orange' : 'default'} bordered={false}>{v === 0 ? '已亏损' : `${v} 天`}</Tag>) },
               ]} />
@@ -98,7 +104,7 @@ export function ProfitPage() {
         </Col>
       </Row>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        口径：干耗已体现在"出库实重 &lt; 入库实重"的收入差额中，不重复扣减，单独列示隐性折损 = 干耗重 × 采购价。干耗异常 = 实际干耗率 &gt; 品类月标准 × 1.5 × 库龄/30。
+        口径：干耗已体现在"出库实重 &lt; 入库实重"的收入差额中，不重复扣减，单独列示隐性折损 = 干耗重 × 采购价。收入与净发货已扣客户退货；退给供应商的部分不计采购成本；质检报损单列，不计入干耗。干耗异常 = 实际干耗率 &gt; 品类月标准 × 1.5 × 库龄/30。
         剩余保本天数 = ⌊((参考价 − 采购价) × 在库重 − 已摊持有成本) ÷ 近 7 日日均持有成本⌋。
       </Typography.Text>
     </div>

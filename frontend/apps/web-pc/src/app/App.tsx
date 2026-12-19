@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { App as AntApp, Avatar, Badge, Button, ConfigProvider, Dropdown, Layout, Menu, Result, Space, Tooltip, type MenuProps } from 'antd';
 import {
   AuditOutlined, DashboardOutlined, DatabaseOutlined, ExportOutlined, ImportOutlined, LogoutOutlined,
-  AccountBookOutlined, BellOutlined, KeyOutlined, ShoppingCartOutlined, FileTextOutlined, TransactionOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
+  AccountBookOutlined, BellOutlined, KeyOutlined, ShoppingCartOutlined, FileTextOutlined, TransactionOutlined, RollbackOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import zhCN from 'antd/locale/zh_CN';
 import 'dayjs/locale/zh-cn';
@@ -26,6 +26,7 @@ import { IoTPage } from '../features/iot/IoTPage';
 import { PurchasePage } from '../features/purchase/PurchasePage';
 import { SalesPage } from '../features/sales/SalesPage';
 import { PartnerLedgerPage } from '../features/ledger/PartnerLedgerPage';
+import { ReturnsPage } from '../features/returns/ReturnsPage';
 import { useActiveAlarms } from '../features/iot/api';
 import { MasterDataPage } from '../features/master-data/MasterDataPage';
 import { BillingPage } from '../features/billing/BillingPage';
@@ -49,6 +50,7 @@ const MENU: MenuItem[] = [
   { type: 'group' as const, label: '进销存', children: [
     { key: '/purchase', icon: <ShoppingCartOutlined />, label: '采购订单' },
     { key: '/sales', icon: <FileTextOutlined />, label: '销售订单' },
+    { key: '/returns', icon: <RollbackOutlined />, label: '退货管理' },
     { key: '/ledger', icon: <TransactionOutlined />, label: '往来账款' },
   ] },
   { type: 'group' as const, label: '月台作业', children: [
@@ -145,6 +147,7 @@ function Shell() {
             <Route path="/purchase" element={guard('/purchase', <PurchasePage />)} />
             <Route path="/sales" element={guard('/sales', <SalesPage />)} />
             <Route path="/ledger" element={guard('/ledger', <PartnerLedgerPage />)} />
+            <Route path="/returns" element={guard('/returns', <ReturnsPage />)} />
             <Route path="/users" element={guard('/users', <UsersPage />)} />
             <Route path="*" element={<Navigate to={homePath()} replace />} />
           </Routes>

@@ -26,6 +26,8 @@ interface Statement { opening: string; closing: string; debit: string; credit: s
 
 const T = { AR: { bill: '应收', pay: '收款', who: '客户', verb: '收', prepaid: '预收' }, AP: { bill: '应付', pay: '付款', who: '供应商', verb: '付', prepaid: '预付' } };
 const METHODS: Record<string, string> = { BANK: '银行转账', WECHAT: '微信', ALIPAY: '支付宝', CASH: '现金', OFFSET: '往来抵扣' };
+// 退货冲抵随退货单自动生成，不出现在手工登记的方式里
+const METHOD_LABEL: Record<string, string> = { ...METHODS, RETURN: '退货冲抵' };
 const BILL_STATUS: Record<string, { label: string; color: string }> = { OPEN: { label: '未结', color: 'orange' }, PARTIAL: { label: '部分核销', color: 'blue' }, PAID: { label: '已结清', color: 'green' } };
 const AGING = [
   { key: 'not_due', label: '未到期', color: '#94a3b8' }, { key: 'od_1_30', label: '逾期 1-30 天', color: '#f59e0b' },
@@ -128,7 +130,7 @@ function PartnerDrawer({ dir, row, onClose, onPay }: { dir: Dir; row: LedgerRow;
       <div class="meta"><span>${t.who}：${esc(row.partner_name)}（${esc(row.partner_code)}）</span><span>期间：${range[0].format('YYYY-MM-DD')} 至 ${range[1].format('YYYY-MM-DD')}</span><span>账期：${row.payment_days} 天</span></div>
       <table><thead><tr><th>日期</th><th>摘要</th><th>单号</th><th>关联</th><th>${t.bill}增加</th><th>${t.pay}</th><th>余额</th></tr></thead><tbody>
       <tr><td></td><td>期初余额</td><td></td><td></td><td></td><td></td><td class="r">${D(s.opening).toFixed(2)}</td></tr>
-      ${s.rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${r.kind === 'BILL' ? (dir === 'AR' ? '销售出库' : '采购收货') : t.pay}</td><td>${esc(r.no)}</td><td>${esc(r.ref)}</td>
+      ${s.rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${r.kind === 'BILL' ? (dir === 'AR' ? '销售出库' : '采购收货') : r.ref.startsWith('RETURN') ? '退货冲减' : t.pay}</td><td>${esc(r.no)}</td><td>${esc(r.ref)}</td>
         <td class="r">${Number(r.debit) ? D(r.debit).toFixed(2) : ''}</td><td class="r">${Number(r.credit) ? D(r.credit).toFixed(2) : ''}</td><td class="r">${D(r.balance).toFixed(2)}</td></tr>`).join('')}
       </tbody><tfoot><tr><td colspan="4">本期合计 / 期末余额</td><td class="r">${D(s.debit).toFixed(2)}</td><td class="r">${D(s.credit).toFixed(2)}</td><td class="r">${D(s.closing).toFixed(2)}</td></tr></tfoot></table>
       <div class="meta"><span>余额为正表示${dir === 'AR' ? '贵方尚欠我方' : '我方尚欠贵方'}货款。请核对，如有异议请于 7 日内反馈。</span></div>
@@ -166,13 +168,13 @@ function PartnerDrawer({ dir, row, onClose, onPay }: { dir: Dir; row: LedgerRow;
           <Table<Payment> size="small" rowKey="payment_no" loading={pays.isLoading} dataSource={pays.data} pagination={{ pageSize: 12, showSizeChanger: false }} locale={{ emptyText: `暂无${t.pay}` }}
             rowClassName={(p) => (p.status === 'VOID' ? 'row-void' : '')} columns={[
             { title: '单号', dataIndex: 'payment_no', render: (v) => <span className="mono" style={{ fontSize: 12 }}>{v}</span> },
-            { title: '日期', dataIndex: 'paid_on' }, { title: '方式', dataIndex: 'method', render: (v) => METHODS[v] ?? v },
+            { title: '日期', dataIndex: 'paid_on' }, { title: '方式', dataIndex: 'method', render: (v) => (v === 'RETURN' ? <Tag color="geekblue" bordered={false}>退货冲抵</Tag> : METHOD_LABEL[v] ?? v) },
             { title: '金额', dataIndex: 'amount', align: 'right', render: (v, p) => <span className="mono" style={{ textDecoration: p.status === 'VOID' ? 'line-through' : undefined }}>{money(v)}</span> },
             { title: '核销', dataIndex: 'allocations', render: (v: string | null, p) => (p.status === 'VOID' ? <Tag>已作废：{p.void_reason}</Tag> : v
               ? <Tooltip title={<div className="mono" style={{ fontSize: 12 }}>{v.split(',').map((x) => <div key={x}>{x.replace(':', '  ¥')}</div>)}</div>}><span>{v.split(',').length} 张单据</span></Tooltip> : '—') },
             { title: `${t.prepaid}余额`, dataIndex: 'unapplied', align: 'right', render: (v) => (Number(v) > 0 ? <Tag color="purple" bordered={false}>{money(v)}</Tag> : '—') },
             { title: '备注', dataIndex: 'remark' }, { title: '经办', dataIndex: 'operator' },
-            ...(canVoid ? [{ title: '', width: 50, render: (_: unknown, p: Payment) => p.status === 'NORMAL' && <Button size="small" type="text" danger icon={<StopOutlined />} onClick={() => askVoid(p)} /> }] : []),
+            ...(canVoid ? [{ title: '', width: 50, render: (_: unknown, p: Payment) => p.status === 'NORMAL' && p.method !== 'RETURN' && <Button size="small" type="text" danger icon={<StopOutlined />} onClick={() => askVoid(p)} /> }] : []),
           ]} /> },
         { key: 'stmt', label: '对账单', children: <>
           <Space style={{ marginBottom: 8 }}><DatePicker.RangePicker value={range} allowClear={false} onChange={(v) => v?.[0] && v[1] && setRange([v[0], v[1]])}
@@ -181,7 +183,7 @@ function PartnerDrawer({ dir, row, onClose, onPay }: { dir: Dir; row: LedgerRow;
           {stmt.data && <Table size="small" rowKey={(r) => r.no} pagination={false} scroll={{ y: 360 }} dataSource={stmt.data.rows}
             title={() => <span>期初余额 <b className="mono">{money(stmt.data!.opening)}</b></span>}
             footer={() => <Space size={24}><span>本期{t.bill} <b className="mono">{money(stmt.data!.debit)}</b></span><span>本期{t.pay} <b className="mono">{money(stmt.data!.credit)}</b></span><span>期末余额 <b className="mono" style={{ fontSize: 15 }}>{money(stmt.data!.closing)}</b></span></Space>}
-            columns={[{ title: '日期', dataIndex: 'date', width: 100 }, { title: '摘要', dataIndex: 'kind', width: 90, render: (v) => (v === 'BILL' ? <Tag color="orange" bordered={false}>{dir === 'AR' ? '销售出库' : '采购收货'}</Tag> : <Tag color="green" bordered={false}>{t.pay}</Tag>) },
+            columns={[{ title: '日期', dataIndex: 'date', width: 100 }, { title: '摘要', dataIndex: 'kind', width: 90, render: (v, r) => (v === 'BILL' ? <Tag color="orange" bordered={false}>{dir === 'AR' ? '销售出库' : '采购收货'}</Tag> : r.ref.startsWith('RETURN') ? <Tag color="geekblue" bordered={false}>退货冲减</Tag> : <Tag color="green" bordered={false}>{t.pay}</Tag>) },
               { title: '单号', dataIndex: 'no', render: (v) => <span className="mono" style={{ fontSize: 12 }}>{v}</span> }, { title: '关联', dataIndex: 'ref', render: (v) => <span className="mono" style={{ fontSize: 12, color: '#64748b' }}>{v}</span> },
               { title: `${t.bill}增加`, dataIndex: 'debit', align: 'right', render: (v) => (Number(v) ? money(v) : '') }, { title: t.pay, dataIndex: 'credit', align: 'right', render: (v) => (Number(v) ? money(v) : '') },
               { title: '余额', dataIndex: 'balance', align: 'right', render: (v) => <b className="mono">{money(v)}</b> }]} />}

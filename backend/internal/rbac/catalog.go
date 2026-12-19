@@ -24,6 +24,7 @@ var Catalog = []Perm{
 	{"inventory.move", "库存与风控", "移库", ""},
 	{"inventory.adjust", "库存与风控", "盘点调整", "盘点差异过账"},
 	{"audit.view", "库存与风控", "改磅风控审计", "操作员手输磅值占比"},
+	{"return.qc", "库存与风控", "退货质检", "客户退回的待检货物：放行入可售或报损"},
 	{"iot.view", "温控能耗", "查看温控与能耗", ""},
 	{"iot.ack", "温控能耗", "确认处置告警", ""},
 	{"purchase.view", "采购", "查看采购订单", "含采购单价"},
@@ -82,5 +83,5 @@ var Builtin = []struct {
 	{"DOCK_CLERK", "磅房文员", "月台入库 / 出库 / 期初赋码 / 库内作业", false,
 		[]string{"dashboard.view", "inbound.receive", "inbound.init", "outbound.allocate", "outbound.ship", "outbound.cancel", "inventory.view", "inventory.move", "inventory.adjust", "iot.view"}},
 	{"KEEPER", "库管员", "库存台账、移库、盘点、温控告警处置", false,
-		[]string{"dashboard.view", "inventory.view", "inventory.move", "inventory.adjust", "iot.view", "iot.ack"}},
+		[]string{"dashboard.view", "inventory.view", "inventory.move", "inventory.adjust", "iot.view", "iot.ack", "return.qc"}},
 }

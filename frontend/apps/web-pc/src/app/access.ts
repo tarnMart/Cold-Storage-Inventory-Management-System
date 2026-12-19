@@ -15,6 +15,7 @@ export const ROUTE_PERMS: Record<string, string[]> = {
   '/purchase': ['purchase.view'],
   '/sales': ['sales.view'],
   '/ledger': ['partner_ar.view', 'partner_ap.view'],
+  '/returns': ['sales.view', 'purchase.view', 'inbound.receive', 'outbound.ship', 'return.qc'],
   '/master': [], // 基础资料登录即可查看，维护按钮另按权限显示
   '/users': ['sys.user', 'sys.role'],
 };
@@ -22,4 +23,4 @@ export const ROUTE_PERMS: Record<string, string[]> = {
 export const canRoute = (path: string) => { const p = ROUTE_PERMS[path]; return !p || p.length === 0 || can(...p); };
 
 /** 登录后落地页：按作业优先级取第一个有权限的页面 */
-export const homePath = () => ['/dashboard', '/inbound', '/outbound', '/sales', '/purchase', '/ledger', '/inventory', '/billing', '/master'].find(canRoute) ?? '/master';
+export const homePath = () => ['/dashboard', '/inbound', '/outbound', '/sales', '/purchase', '/ledger', '/returns', '/inventory', '/billing', '/master'].find(canRoute) ?? '/master';

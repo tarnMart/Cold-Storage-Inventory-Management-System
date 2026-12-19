@@ -262,6 +262,47 @@ func (a *API) Register(r *gin.Engine) {
 		return a.Pur.VoidPayment(ctx(c), r)
 	}))
 
+	// 进销存 · 退货（销售退货 / 采购退货）
+	role := func(c *gin.Context) string { return mw.ClaimsOf(c).Role }
+	returnView := func(c *gin.Context) {
+		dir := c.Query("direction")
+		if no := c.Param("returnNo"); no != "" {
+			d, err := a.Query.ReturnDirection(c.Request.Context(), no)
+			if err != nil {
+				fail(c, err)
+				c.Abort()
+				return
+			}
+			dir = d
+		}
+		if dir != "PURCHASE" {
+			dir = "SALES"
+		}
+		if !a.Pur.CanViewReturn(role(c), dir) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "无权限"})
+		}
+	}
+	authed.GET("/returns", returnView, a.list(a.Query.Returns))
+	authed.GET("/returns/:returnNo/lines", returnView, a.list(a.Query.ReturnLines))
+	authed.GET("/returns-src/sales-orders", can("sales.edit"), a.list(a.Query.SalesReturnCandidates))
+	authed.GET("/returns-src/sales-batches", can("sales.edit"), a.list(a.Query.SalesReturnable))
+	authed.GET("/returns-src/purchase-pallets", can("purchase.edit"), a.list(a.Query.PurchaseReturnable))
+	authed.POST("/returns", can("sales.edit", "purchase.edit"), postJSON(func(c *gin.Context, r service.ReturnReq) (map[string]any, error) {
+		return a.Pur.SaveReturn(ctx(c), uid(c), role(c), r)
+	}))
+	authed.POST("/returns/action", can("sales.edit", "sales.approve", "purchase.edit", "purchase.approve"), postJSON(func(c *gin.Context, r service.ReturnActionReq) (map[string]any, error) {
+		return a.Pur.ReturnAction(ctx(c), uid(c), role(c), r)
+	}))
+	authed.POST("/returns/receive", can("inbound.receive"), postJSON(func(c *gin.Context, r service.ReturnWeighReq) (map[string]any, error) {
+		return a.Pur.ReceiveSalesReturn(ctx(c), uid(c), role(c), r)
+	}))
+	authed.POST("/returns/qc", can("return.qc"), postJSON(func(c *gin.Context, r service.ReturnQCReq) (map[string]any, error) {
+		return a.Pur.QCSalesReturn(ctx(c), uid(c), role(c), r)
+	}))
+	authed.POST("/returns/ship", can("outbound.ship"), postJSON(func(c *gin.Context, r service.ReturnWeighReq) (map[string]any, error) {
+		return a.Pur.ShipPurchaseReturn(ctx(c), uid(c), role(c), r)
+	}))
+
 	// 3PL 月结与应收
 	authed.GET("/billing/statements", can("billing.view"), a.list(a.Query.Statements))
 	authed.GET("/billing/receipts", can("billing.view"), a.list(a.Query.Receipts))

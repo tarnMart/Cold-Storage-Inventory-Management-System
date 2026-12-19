@@ -287,6 +287,8 @@ func (s *sim) runDay(day time.Time, n float64) {
 	}
 	s.closeStalePOs(day)
 	s.closeStaleSOs(day)
+	s.salesReturns(day)
+	s.purchaseReturns(day)
 	s.settleAccounts(day)
 	s.electricityAndSnapshot(day)
 	if *verbose {
@@ -708,6 +710,19 @@ func (s *sim) reconcile(start, end time.Time) bool {
 			AND y.amount <> y.unapplied + COALESCE((SELECT SUM(amount) FROM fin_partner_alloc WHERE payment_id=y.id),0)`},
 		{"有未结单据时不留未冲抵余额", `SELECT COUNT(*) FROM fin_partner_payment y WHERE y.status='NORMAL' AND y.unapplied > 0 AND EXISTS (
 			SELECT 1 FROM fin_partner_bill b WHERE b.direction=y.direction AND b.partner_id=y.partner_id AND b.owner_id=y.owner_id AND b.status<>'PAID')`},
+		{"销售退货件数 ≤ 原出库件数（按出库单 × 批次）", `SELECT COUNT(*) FROM (SELECT o.ref_order_no, l.batch_id, SUM(l.qty) q FROM ret_order o JOIN ret_order_line l ON l.return_id=o.id
+			WHERE o.direction='SALES' AND o.status<>'CANCELLED' GROUP BY 1,2) r
+			WHERE r.q > (SELECT -SUM(change_qty) FROM inv_ledger WHERE ref_order_no=r.ref_order_no AND batch_id=r.batch_id AND tx_type='OUTBOUND')`},
+		{"退货金额 = 实重 × 原售价 / 采购价，且 = 退货冲抵", `SELECT COUNT(*) FROM ret_order o WHERE o.status IN ('RECEIVED','COMPLETED') AND (
+			o.amount <> (SELECT SUM(ROUND(weight_kg*unit_price,2)) FROM ret_order_line WHERE return_id=o.id)
+			OR o.amount <> COALESCE((SELECT amount FROM fin_partner_payment WHERE method='RETURN' AND source_no=o.return_no),0))`},
+		{"销售退货售价 = 原出库售价", `SELECT COUNT(*) FROM ret_order_line l JOIN ret_order o ON o.id=l.return_id WHERE o.direction='SALES'
+			AND l.unit_price <> (SELECT MAX(unit_sale_price) FROM inv_ledger WHERE ref_order_no=o.ref_order_no AND batch_id=l.batch_id AND tx_type='OUTBOUND')`},
+		{"退货流水 ⇄ 退货单（收货 / 出库实重）", `SELECT COUNT(*) FROM ret_order_line l JOIN ret_order o ON o.id=l.return_id WHERE o.status IN ('RECEIVED','COMPLETED')
+			AND l.weight_kg <> (SELECT ABS(SUM(change_weight_kg)) FROM inv_ledger WHERE ref_order_no=o.return_no AND batch_id=l.batch_id AND tx_type IN ('RETURN_IN','RETURN_OUT'))`},
+		{"待检托盘 = 已收货未质检的退货行", `SELECT (SELECT COUNT(*) FROM inv_balance WHERE inv_status='HOLD' AND qty>0) - (SELECT COUNT(*) FROM ret_order_line l JOIN ret_order o ON o.id=l.return_id
+			WHERE o.status='RECEIVED' AND l.qc_result IS NULL)`},
+		{"报损托盘余额为 0", `SELECT COUNT(*) FROM inv_balance WHERE inv_status='DAMAGED' AND (qty<>0 OR weight_kg<>0)`},
 		{"账单合计 = 仓储+补差+超仓+装卸", `SELECT COUNT(*) FROM fin_statement WHERE total_amount <> storage_fee+min_charge_topup+overflow_fee+handling_fee`},
 		{"账单已收金额 ⇄ 收款流水之和", `SELECT COUNT(*) FROM fin_statement s WHERE s.paid_amount <> COALESCE((SELECT SUM(amount) FROM fin_receipt WHERE statement_id=s.id),0)
 			OR (s.status='PAID') <> (s.paid_amount = s.total_amount AND s.total_amount > 0)`},
@@ -802,6 +817,7 @@ func (s *sim) report(start, end time.Time) {
 	fmt.Printf("  自营销售额      ¥ %.2f\n", st["自营销售额"])
 	s.purchaseReport()
 	s.salesReport()
+	s.returnsReport()
 	s.ledgerReport()
 	fmt.Printf("  电费            ¥ %.2f / %.0f kWh（智能电表峰谷计费，已两级分摊到批次；换表 %.0f 次）\n", st["电费"], st["电量"], st["换表"])
 	fmt.Printf("  IoT 读数        %.0f 条\n", st["IoT读数"])

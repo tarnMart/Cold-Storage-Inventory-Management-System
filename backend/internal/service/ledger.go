@@ -269,6 +269,13 @@ func (s *PurchaseService) VoidPayment(ctx context.Context, r VoidPaymentReq) (ma
 		if status == "VOID" {
 			return biz("该记录已作废")
 		}
+		var method string
+		if err := tx.QueryRow(ctx, `SELECT method FROM fin_partner_payment WHERE id=$1`, id).Scan(&method); err != nil {
+			return err
+		}
+		if method == "RETURN" {
+			return biz("退货冲抵随退货单生成，不能单独作废")
+		}
 		rows, err := tx.Query(ctx, `SELECT bill_id, SUM(amount) FROM fin_partner_alloc WHERE payment_id=$1 GROUP BY bill_id ORDER BY bill_id`, id)
 		if err != nil {
 			return err

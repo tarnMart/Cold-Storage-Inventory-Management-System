@@ -58,13 +58,15 @@ func AllocateByWeight(roomCost decimal.Decimal, weights map[int64]decimal.Decima
 }
 
 type BatchProfitInput struct {
-	SalesRevenue    decimal.Decimal // Σ 出库实重×销售单价
-	InitWeightKg    decimal.Decimal
-	UnitCost        decimal.Decimal // 元/kg
-	HoldingCost     decimal.Decimal // Σ 日库租 + 电费分摊
-	HandlingCost    decimal.Decimal
-	ShippedWeightKg decimal.Decimal
-	EodWeightKg     decimal.Decimal
+	SalesRevenue     decimal.Decimal // Σ 出库实重×销售单价
+	InitWeightKg     decimal.Decimal
+	UnitCost         decimal.Decimal // 元/kg
+	HoldingCost      decimal.Decimal // Σ 日库租 + 电费分摊
+	HandlingCost     decimal.Decimal
+	ShippedWeightKg  decimal.Decimal // 净发货重 = 出库 − 客户退回
+	EodWeightKg      decimal.Decimal
+	SupplierReturnKg decimal.Decimal // 退给供应商（不计采购成本）
+	DamageKg         decimal.Decimal // 报损（单列，不计入干耗）
 }
 
 type BatchProfit struct {
@@ -72,16 +74,19 @@ type BatchProfit struct {
 	ShrinkKg      decimal.Decimal
 	ShrinkLoss    decimal.Decimal // 干耗隐性折损金额（仅展示，不重复扣）
 	ShrinkRatePct decimal.Decimal
+	DamageLoss    decimal.Decimal // 报损金额（仅展示，已含在净利里）
 }
 
 func CalcBatchProfit(in BatchProfitInput) BatchProfit {
-	net := in.SalesRevenue.Sub(in.InitWeightKg.Mul(in.UnitCost)).Sub(in.HoldingCost).Sub(in.HandlingCost)
-	shrink := in.InitWeightKg.Sub(in.ShippedWeightKg).Sub(in.EodWeightKg)
+	bought := in.InitWeightKg.Sub(in.SupplierReturnKg)
+	net := in.SalesRevenue.Sub(bought.Mul(in.UnitCost)).Sub(in.HoldingCost).Sub(in.HandlingCost)
+	shrink := bought.Sub(in.ShippedWeightKg).Sub(in.EodWeightKg).Sub(in.DamageKg)
 	rate := decimal.Zero
 	if in.InitWeightKg.IsPositive() {
 		rate = shrink.Div(in.InitWeightKg).Mul(decimal.NewFromInt(100)).Round(3)
 	}
-	return BatchProfit{NetProfit: net.Round(2), ShrinkKg: shrink, ShrinkLoss: shrink.Mul(in.UnitCost).Round(2), ShrinkRatePct: rate}
+	return BatchProfit{NetProfit: net.Round(2), ShrinkKg: shrink, ShrinkLoss: shrink.Mul(in.UnitCost).Round(2), ShrinkRatePct: rate,
+		DamageLoss: in.DamageKg.Mul(in.UnitCost).Round(2)}
 }
 
 // BreakEvenDays 压货跌破保本线剩余天数。
