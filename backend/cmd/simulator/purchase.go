@@ -5,6 +5,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/tarnMart/cold-chain-wms/backend/internal/rbac"
 	"github.com/tarnMart/cold-chain-wms/backend/internal/service"
 )
@@ -12,11 +14,13 @@ import (
 // 进销存仿真：自营进货全部走采购单。采购员（自定义角色）按需下单，老板审批；到货关联采购单行入库；
 // 超过 20 天未送齐的采购单按"供应商缺货少送"关闭。
 type purRig struct {
-	svc       *service.PurchaseService
-	buyer     int64
-	seller    int64
-	suppliers map[string]int64 // 品类 → 供应商
-	customers []int64
+	svc         *service.PurchaseService
+	buyer       int64
+	seller      int64
+	finance     int64
+	newCustomer int64
+	suppliers   map[string]int64 // 品类 → 供应商
+	customers   []int64
 }
 
 func (s *sim) setupPurchase(store *rbac.Store) {
@@ -37,8 +41,9 @@ func (s *sim) setupPurchase(store *rbac.Store) {
 		must(err)
 		p.suppliers[x.cat] = r["id"].(int64)
 	}
-	for _, x := range []struct{ code, name string }{{"K001", "张记餐饮连锁"}, {"K002", "鲜到家社区团购"}, {"K003", "城东农贸批发市场"}, {"K004", "华润万家（区域仓）"}} {
-		r, err := p.svc.SavePartner(s.ctx, service.PartnerReq{PartnerCode: x.code, PartnerName: x.name, PartnerType: "CUSTOMER", PaymentDays: 15})
+	for i, x := range []struct{ code, name string }{{"K001", "张记餐饮连锁"}, {"K002", "鲜到家社区团购"}, {"K003", "城东农贸批发市场"}, {"K004", "华润万家（区域仓）"}} {
+		r, err := p.svc.SavePartner(s.ctx, service.PartnerReq{PartnerCode: x.code, PartnerName: x.name, PartnerType: "CUSTOMER",
+			PaymentDays: customerTerms[i].days, CreditLimit: decimal.NewFromFloat(customerTerms[i].limit)})
 		must(err)
 		p.customers = append(p.customers, r["id"].(int64))
 	}

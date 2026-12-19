@@ -46,11 +46,12 @@ func (s *sim) soFor(sk skuInfo, qty int, price decimal.Decimal, day time.Time) (
 		log.Fatalf("下销售单: %v", err)
 	}
 	s.at = s.at.Add(time.Hour)
-	if _, err := s.pur.svc.SOAction(s.ctx, 1, "BOSS", service.SOActionReq{SoNo: so["so_no"].(string), Action: "approve"}); err != nil {
-		log.Fatalf("审批销售单: %v", err)
-	}
-	s.at = at
 	s.stats["销售单"]++
+	ok := s.approveSO(so["so_no"].(string))
+	s.at = at
+	if !ok {
+		return "", 0
+	}
 	return so["so_no"].(string), qty
 }
 

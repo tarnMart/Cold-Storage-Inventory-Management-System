@@ -89,7 +89,7 @@ function PartnersTab({ canEdit }: { canEdit: boolean }) {
     try {
       const blank = (x: unknown) => (x ?? '') as string;
       await save.mutateAsync({ ...v, id: ed.editing?.id ?? 0, contact_name: blank(v.contact_name), contact_phone: blank(v.contact_phone), address: blank(v.address),
-        tax_no: blank(v.tax_no), remark: blank(v.remark), payment_days: v.payment_days ?? 0, status: v.enabled ? 1 : 2 });
+        tax_no: blank(v.tax_no), remark: blank(v.remark), payment_days: v.payment_days ?? 0, credit_limit: String(v.credit_limit ?? 0), status: v.enabled ? 1 : 2 });
       ed.close();
     } catch { /* 错误已由 useSave 提示 */ }
   };
@@ -105,12 +105,13 @@ function PartnersTab({ canEdit }: { canEdit: boolean }) {
         { title: '类型', dataIndex: 'partner_type', render: (v) => <Tag color={PTYPE[v]?.color}>{PTYPE[v]?.label}</Tag> },
         { title: '联系人', render: (_, p) => <span>{p.contact_name ?? '-'}{p.contact_phone && <span style={{ color: '#94a3b8', marginLeft: 6 }}>{p.contact_phone}</span>}</span> },
         { title: '账期', dataIndex: 'payment_days', render: (v) => `${v} 天` },
+        { title: '信用额度', dataIndex: 'credit_limit', align: 'right', render: (v, p) => (p.partner_type === 'SUPPLIER' ? '-' : Number(v) > 0 ? <span className="mono">¥{Number(v).toLocaleString('zh-CN')}</span> : <span style={{ color: '#94a3b8' }}>不控制</span>) },
         { title: '税号', dataIndex: 'tax_no', render: (v) => <span className="mono" style={{ fontSize: 12 }}>{v ?? '-'}</span> },
         { title: '采购单', dataIndex: 'po_count', align: 'right' }, { title: '状态', dataIndex: 'status', render: statusTag },
         ...(canEdit ? [{ title: '', width: 60, render: (_: unknown, p: Partner) => <Button size="small" type="link" icon={<EditOutlined />} onClick={() => { form.setFieldsValue({ ...p, enabled: p.status !== 2 }); ed.open(p); }} /> }] : []),
       ]} />
       <Modal title={ed.editing?.id ? '编辑往来单位' : '新增往来单位'} open={!!ed.editing} onCancel={ed.close} onOk={submit} confirmLoading={save.isPending} destroyOnClose width={640}>
-        <Form form={form} layout="vertical" initialValues={{ partner_type: 'SUPPLIER', payment_days: 30, enabled: true }}>
+        <Form form={form} layout="vertical" initialValues={{ partner_type: 'SUPPLIER', payment_days: 30, credit_limit: 0, enabled: true }}>
           <Row gutter={12}>
             <Col span={8}><Form.Item name="partner_code" label="单位编码" rules={[{ required: true }]}><Input placeholder="S005" /></Form.Item></Col>
             <Col span={16}><Form.Item name="partner_name" label="单位名称" rules={[{ required: true }]}><Input placeholder="营业执照上的全称" /></Form.Item></Col>
@@ -119,7 +120,10 @@ function PartnersTab({ canEdit }: { canEdit: boolean }) {
             <Col span={8}><Form.Item name="contact_phone" label="电话"><Input /></Form.Item></Col>
             <Col span={16}><Form.Item name="tax_no" label="统一社会信用代码 / 税号"><Input /></Form.Item></Col>
             <Col span={8}><Form.Item name="payment_days" label="账期（天）" tooltip="供应商：我方付款账期；客户：对方回款账期"><InputNumber min={0} max={365} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={24}><Form.Item name="address" label="地址"><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item noStyle shouldUpdate={(a, b) => a.partner_type !== b.partner_type}>{({ getFieldValue }) => (
+              <Form.Item name="credit_limit" label="信用额度（元）" tooltip="客户未收应收 − 预收 + 在途订单 不得超过额度，超出时审批销售单被拦截（超级管理员可强制放行）；0 = 不控制"
+                hidden={getFieldValue('partner_type') === 'SUPPLIER'}><InputNumber min={0} precision={0} step={10000} style={{ width: '100%' }} /></Form.Item>)}</Form.Item></Col>
+            <Col span={16}><Form.Item name="address" label="地址"><Input /></Form.Item></Col>
             <Col span={16}><Form.Item name="remark" label="备注"><Input /></Form.Item></Col>
             <Col span={8}><Form.Item name="enabled" label="启用" valuePropName="checked" extra="有未完结采购单时不能停用"><Switch /></Form.Item></Col>
           </Row>

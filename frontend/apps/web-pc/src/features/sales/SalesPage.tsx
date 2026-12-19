@@ -13,7 +13,7 @@ import { esc, printHtml } from '../../lib/printHtml';
 interface SO {
   so_no: string; status: string; order_date: string; delivery_date: string | null; delivery_address: string | null; remark: string | null; close_reason: string | null;
   owner_id: number; owner_name: string; customer_id: number; customer_name: string; created_by: string; approved_by: string | null; created_at: string;
-  line_count: number; order_qty: number; allocated_qty: number; shipped_qty: number; est_amount: string; shipped_amount: string; overdue: boolean;
+  line_count: number; order_qty: number; allocated_qty: number; shipped_qty: number; est_amount: string; shipped_amount: string; overdue: boolean; credit_overridden: boolean;
 }
 interface SOLine { id: number; line_no: number; sku_id: number; sku_code: string; sku_name: string; std_unit_weight_kg: string; order_qty: number; unit_price: string;
   allocated_qty: number; shipped_qty: number; shipped_weight_kg: string; shipped_amount: string; open_qty: number; available_qty: number }
@@ -119,10 +119,25 @@ export function SalesPage() {
   const canEdit = can('sales.edit'), canApprove = can('sales.approve');
 
   const act = useMutation({
-    mutationFn: (b: { so_no: string; action: string; reason?: string }) => api.post('/api/v1/sales/orders/action', b),
-    onSuccess: (_, b) => { message.success({ approve: '已审批，可在出库过磅按单配货', cancel: '已作废', close: '已关闭' }[b.action]); setClosing(null); qc.invalidateQueries({ queryKey: ['sos'] }); qc.invalidateQueries({ queryKey: ['so'] }); },
-    onError: (e: Error) => { message.error(e.message); },
+    mutationFn: (b: { so_no: string; action: string; reason?: string; override_credit?: boolean }) => api.post('/api/v1/sales/orders/action', b),
+    onSuccess: (_, b) => {
+      message.success(b.override_credit ? '已超额度强制放行（已记录放行人）' : { approve: '已审批，可在出库过磅按单配货', cancel: '已作废', close: '已关闭' }[b.action]);
+      setClosing(null); qc.invalidateQueries({ queryKey: ['sos'] }); qc.invalidateQueries({ queryKey: ['so'] }); qc.invalidateQueries({ queryKey: ['so-credit'] });
+    },
+    onError: (e: Error, b) => {
+      // 超信用额度：给出明细，由超级管理员确认后强制放行（服务端校验身份并记录放行人）
+      if (b.action === 'approve' && !b.override_credit && e.message.includes('超出信用额度')) {
+        modal.confirm({ title: '超出客户信用额度', okText: '强制放行', okButtonProps: { danger: true }, width: 520,
+          content: <><Alert type="error" showIcon style={{ margin: '8px 0' }} message={e.message} />
+            <Typography.Text type="secondary">建议先催收逾期货款或让客户预付。只有超级管理员可以强制放行，放行人会记录在销售单上。</Typography.Text></>,
+          onOk: () => act.mutateAsync({ ...b, override_credit: true }) });
+        return;
+      }
+      message.error(e.message);
+    },
   });
+  const credit = useQuery({ queryKey: ['so-credit', so?.customer_id], enabled: !!so && so.status === 'DRAFT' && (canApprove || canEdit),
+    queryFn: () => api.get<{ credit_limit: string; ar_open: string; overdue: string; prepaid: string; open_orders: string; used: string; available: string }>(`/api/v1/partner/credit?customer_id=${so!.customer_id}`) });
   const kpi = useMemo(() => {
     const xs = all.data ?? [];
     const open = xs.filter((o) => o.status !== 'DRAFT');
@@ -161,7 +176,7 @@ export function SalesPage() {
             { title: '销售单号', dataIndex: 'so_no', render: (v) => <span className="mono">{v}</span> },
             { title: '客户', dataIndex: 'customer_name' },
             { title: '状态', dataIndex: 'status', render: (v, r) => <Space size={4}><Badge status={SO_STATUS[v]?.badge} text={SO_STATUS[v]?.label} />
-              {r.allocated_qty > 0 && <Tag color="blue" bordered={false}>配货中 {r.allocated_qty}</Tag>}{r.overdue && <Tag color="red" bordered={false}>逾期</Tag>}</Space> },
+              {r.allocated_qty > 0 && <Tag color="blue" bordered={false}>配货中 {r.allocated_qty}</Tag>}{r.overdue && <Tag color="red" bordered={false}>逾期</Tag>}{r.credit_overridden && <Tooltip title="超信用额度，超级管理员强制放行"><Tag color="volcano" bordered={false}>超额放行</Tag></Tooltip>}</Space> },
             { title: '下单 / 交货', render: (_, r) => <span className="mono" style={{ fontSize: 12 }}>{r.order_date} → {r.delivery_date ?? '-'}</span> },
             { title: '发货进度', width: 180, render: (_, r) => <Tooltip title={`已发 ${r.shipped_qty} / ${r.order_qty} 件${r.allocated_qty ? `，配货中 ${r.allocated_qty}` : ''}`}>
               <Progress size="small" style={{ margin: 0 }} percent={Math.round(((r.shipped_qty + r.allocated_qty) / Math.max(1, r.order_qty)) * 100)}
@@ -187,6 +202,15 @@ export function SalesPage() {
             { title: '草稿', description: so.created_by }, { title: '已审批', description: so.approved_by ?? '' },
             { title: '发货中', description: `${so.shipped_qty}/${so.order_qty} 件` }, { title: so.status === 'CLOSED' ? '已关闭' : so.status === 'CANCELLED' ? '已作废' : '已发齐' }]} />
           {so.close_reason && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`${SO_STATUS[so.status]?.label}：${so.close_reason}`} />}
+          {so.credit_overridden && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="该单审批时超出客户信用额度，由超级管理员强制放行" />}
+          {so.status === 'DRAFT' && credit.data && (() => {
+            const c = credit.data; const limit = Number(c.credit_limit); const after = Number(c.used) + Number(so.est_amount);
+            const od = Number(c.overdue) > 0;
+            if (!limit && !od) return null;
+            return <Alert type={limit && after > limit ? 'error' : od ? 'warning' : 'info'} showIcon style={{ marginBottom: 12 }}
+              message={limit ? `信用额度 ${money(limit)}：已占用 ${money(c.used)}，本单预估 ${money(so.est_amount)}，审批后 ${money(after)}${after > limit ? `，超出 ${money(after - limit)}` : `，剩余 ${money(limit - after)}`}` : '该客户不控制信用额度'}
+              description={<span>未收应收 {money(c.ar_open)}{od && <b style={{ color: '#dc2626' }}>（其中逾期 {money(c.overdue)}）</b>} − 预收 {money(c.prepaid)} + 在途订单 {money(c.open_orders)}</span>} />;
+          })()}
           <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
             <Descriptions.Item label="客户">{so.customer_name}</Descriptions.Item><Descriptions.Item label="交货日期">{so.delivery_date ?? '-'}{so.overdue && <Tag color="red" bordered={false} style={{ marginLeft: 6 }}>逾期</Tag>}</Descriptions.Item>
             <Descriptions.Item label="已发货金额"><b>{money(so.shipped_amount)}</b></Descriptions.Item>

@@ -192,6 +192,14 @@ func (s *InventoryService) ReceivePutaway(ctx context.Context, operatorID int64,
 				return err
 			}
 			r.UnitPurchaseCost, r.SupplierName, supplierID, poLine = price, sname, &sid, &r.POLineID
+			// 按采购单收货生成供应商应付：本车实重 × 采购单价
+			var poNo string
+			if err := tx.QueryRow(ctx, `SELECT o.po_no FROM pur_order_line l JOIN pur_order o ON o.id=l.po_id WHERE l.id=$1`, r.POLineID).Scan(&poNo); err != nil {
+				return err
+			}
+			if err := createPartnerBill(ctx, tx, "AP", sid, r.OwnerID, "INBOUND", resp.BatchNo, poNo, inDate, totalNet.Mul(price)); err != nil {
+				return err
+			}
 		}
 		var batchID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO inv_batch (batch_no, owner_id, sku_id, supplier_name, inbound_order_no,
@@ -502,6 +510,21 @@ func (s *InventoryService) WeighShip(ctx context.Context, operatorID int64, r We
 		}
 		if soID != nil {
 			if err := soRefreshStatus(ctx, tx, *soID); err != nil {
+				return err
+			}
+		}
+		// 自营销售出库生成客户应收（现场零售未建档客户不挂账）
+		var customerID *int64
+		var soNo *string
+		if err := tx.QueryRow(ctx, `SELECT o.customer_id, s.so_no FROM ob_order o LEFT JOIN so_order s ON s.id=o.so_id WHERE o.id=$1`, orderID).Scan(&customerID, &soNo); err != nil {
+			return err
+		}
+		if customerID != nil {
+			ref := ""
+			if soNo != nil {
+				ref = *soNo
+			}
+			if err := createPartnerBill(ctx, tx, "AR", *customerID, ownerID, "OUTBOUND", r.OrderNo, ref, nowFrom(ctx), resp.ReceivableAmt); err != nil {
 				return err
 			}
 		}

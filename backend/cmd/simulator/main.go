@@ -287,6 +287,7 @@ func (s *sim) runDay(day time.Time, n float64) {
 	}
 	s.closeStalePOs(day)
 	s.closeStaleSOs(day)
+	s.settleAccounts(day)
 	s.electricityAndSnapshot(day)
 	if *verbose {
 		log.Printf("%s 入库 %d 车 出库 %d 单", day.Format("01-02"), trucks, orders)
@@ -435,6 +436,9 @@ func (s *sim) outbound(day time.Time) {
 	if price != nil { // 自营：按销售单配货，客户与售价以订单为准
 		req.SONo, req.Items[0].Qty = s.soFor(c.sku, qty, *price, day)
 		req.CustomerName, req.Items[0].UnitSalePrice = "", nil
+		if req.SONo == "" { // 超信用额度未批，今天不发
+			return
+		}
 	}
 	alloc, err := s.inv.AllocateFEFO(s.ctx, req)
 	if err != nil {
@@ -691,6 +695,19 @@ func (s *sim) reconcile(start, end time.Time) bool {
 			OR (o.status='PARTIAL' AND (x.full_ OR NOT x.any_)) OR (o.status IN ('DRAFT','CANCELLED','CLOSED') AND x.alloc_)`},
 		{"出库售价 = 销售单单价", `SELECT COUNT(*) FROM ob_allocation a JOIN so_order_line l ON l.id=a.so_line_id WHERE a.unit_sale_price <> l.unit_price`},
 		{"自营出库全部关联销售单", `SELECT COUNT(*) FROM ob_order o JOIN base_owner w ON w.id=o.owner_id WHERE w.is_self_operated AND o.so_id IS NULL`},
+		{"每张自营客户出库单恰有一张应收", `SELECT COUNT(*) FROM ob_order o WHERE o.status='SHIPPED' AND o.customer_id IS NOT NULL
+			AND (SELECT COUNT(*) FROM fin_partner_bill b WHERE b.direction='AR' AND b.source_no=o.order_no) <> 1`},
+		{"应收 = 销售单已发货金额（逐单）", `SELECT COUNT(*) FROM so_order s WHERE (SELECT COALESCE(SUM(amount),0) FROM fin_partner_bill WHERE direction='AR' AND order_no=s.so_no)
+			<> (SELECT COALESCE(SUM(shipped_amount),0) FROM so_order_line WHERE so_id=s.id)`},
+		{"每车采购收货恰有一张应付，金额 = 实重 × 采购价", `SELECT COUNT(*) FROM inv_batch ib LEFT JOIN fin_partner_bill b ON b.direction='AP' AND b.source_no=ib.batch_no
+			WHERE ib.po_line_id IS NOT NULL AND (b.id IS NULL OR b.amount <> ROUND(ib.init_weight_kg * ib.unit_purchase_cost, 2))`},
+		{"单据已核销 = 有效收付款核销合计，状态一致", `SELECT COUNT(*) FROM fin_partner_bill b WHERE b.paid_amount <> COALESCE((SELECT SUM(a.amount) FROM fin_partner_alloc a
+			JOIN fin_partner_payment y ON y.id=a.payment_id WHERE a.bill_id=b.id AND y.status='NORMAL'),0)
+			OR b.status <> CASE WHEN b.paid_amount >= b.amount THEN 'PAID' WHEN b.paid_amount > 0 THEN 'PARTIAL' ELSE 'OPEN' END`},
+		{"收付款金额 = 核销 + 未冲抵", `SELECT COUNT(*) FROM fin_partner_payment y WHERE y.status='NORMAL'
+			AND y.amount <> y.unapplied + COALESCE((SELECT SUM(amount) FROM fin_partner_alloc WHERE payment_id=y.id),0)`},
+		{"有未结单据时不留未冲抵余额", `SELECT COUNT(*) FROM fin_partner_payment y WHERE y.status='NORMAL' AND y.unapplied > 0 AND EXISTS (
+			SELECT 1 FROM fin_partner_bill b WHERE b.direction=y.direction AND b.partner_id=y.partner_id AND b.owner_id=y.owner_id AND b.status<>'PAID')`},
 		{"账单合计 = 仓储+补差+超仓+装卸", `SELECT COUNT(*) FROM fin_statement WHERE total_amount <> storage_fee+min_charge_topup+overflow_fee+handling_fee`},
 		{"账单已收金额 ⇄ 收款流水之和", `SELECT COUNT(*) FROM fin_statement s WHERE s.paid_amount <> COALESCE((SELECT SUM(amount) FROM fin_receipt WHERE statement_id=s.id),0)
 			OR (s.status='PAID') <> (s.paid_amount = s.total_amount AND s.total_amount > 0)`},
@@ -785,6 +802,7 @@ func (s *sim) report(start, end time.Time) {
 	fmt.Printf("  自营销售额      ¥ %.2f\n", st["自营销售额"])
 	s.purchaseReport()
 	s.salesReport()
+	s.ledgerReport()
 	fmt.Printf("  电费            ¥ %.2f / %.0f kWh（智能电表峰谷计费，已两级分摊到批次；换表 %.0f 次）\n", st["电费"], st["电量"], st["换表"])
 	fmt.Printf("  IoT 读数        %.0f 条\n", st["IoT读数"])
 	if rows, err := s.db.Query(s.ctx, `SELECT alarm_type, COUNT(*), COUNT(*) FILTER (WHERE acked_at IS NULL) FROM iot_alarm GROUP BY 1 ORDER BY 1`); err == nil {

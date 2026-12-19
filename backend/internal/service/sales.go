@@ -118,6 +118,8 @@ type SOActionReq struct {
 	SoNo   string `json:"so_no"`
 	Action string `json:"action"` // approve / cancel / close
 	Reason string `json:"reason"`
+	// 超出客户信用额度时由超级管理员强制放行（记录放行人）
+	OverrideCredit bool `json:"override_credit"`
 }
 
 func (s *PurchaseService) SOAction(ctx context.Context, actorID int64, actorRole string, r SOActionReq) (map[string]any, error) {
@@ -138,11 +140,37 @@ func (s *PurchaseService) SOAction(ctx context.Context, actorID int64, actorRole
 			if status != "DRAFT" {
 				return biz("只有草稿可以审批（当前：%s）", soStatusLabel[status])
 			}
-			if createdBy == actorID && (s.RBAC == nil || !s.RBAC.IsAdmin(actorRole)) {
+			isAdmin := s.RBAC != nil && s.RBAC.IsAdmin(actorRole)
+			if createdBy == actorID && !isAdmin {
 				return biz("不能审批自己下的销售单，请由其他有审批权限的人审批")
 			}
+			var customerID int64
+			var est decimal.Decimal
+			if err := tx.QueryRow(ctx, `SELECT o.customer_id, COALESCE(ROUND(SUM(l.order_qty * k.std_unit_weight_kg * l.unit_price),2),0) FROM so_order o
+				JOIN so_order_line l ON l.so_id=o.id JOIN base_sku k ON k.id=l.sku_id WHERE o.id=$1 GROUP BY o.customer_id`, id).Scan(&customerID, &est); err != nil {
+				return err
+			}
+			// 同一客户的审批串行，避免两张单同时审批都挤进额度
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM base_partner WHERE id=$1 FOR UPDATE`, customerID); err != nil {
+				return err
+			}
+			cr, err := customerCredit(ctx, tx, customerID, now)
+			if err != nil {
+				return err
+			}
+			var override *int64
+			if cr.CreditLimit.IsPositive() && cr.Used.Add(est).GreaterThan(cr.CreditLimit) {
+				if !r.OverrideCredit {
+					return biz("超出信用额度：额度 %s，已占用 %s（未收 %s − 预收 %s + 在途订单 %s），本单预估 %s",
+						cr.CreditLimit.StringFixed(2), cr.Used.StringFixed(2), cr.AROpen.StringFixed(2), cr.Prepaid.StringFixed(2), cr.OpenOrders.StringFixed(2), est.StringFixed(2))
+				}
+				if !isAdmin {
+					return biz("超出信用额度只能由超级管理员强制放行")
+				}
+				override = &actorID
+			}
 			status = "APPROVED"
-			_, err := tx.Exec(ctx, `UPDATE so_order SET status=$2, approved_by=$3, approved_at=$4, updated_at=NOW() WHERE id=$1`, id, status, actorID, now)
+			_, err = tx.Exec(ctx, `UPDATE so_order SET status=$2, approved_by=$3, approved_at=$4, credit_override_by=$5, updated_at=NOW() WHERE id=$1`, id, status, actorID, now, override)
 			return err
 		case "cancel":
 			if (status != "DRAFT" && status != "APPROVED") || allocated > 0 || shipped > 0 {
@@ -212,7 +240,7 @@ func soRefreshStatus(ctx context.Context, tx pgx.Tx, soID int64) error {
 
 func (q *QueryService) SalesOrders(c *gin.Context) (any, error) {
 	return q.rows(c, `SELECT o.so_no, o.status, o.order_date::text, o.delivery_date::text, o.delivery_address, o.remark, o.close_reason, o.owner_id, ow.owner_name,
-		o.customer_id, p.partner_name AS customer_name, cu.display_name AS created_by, ap.display_name AS approved_by, o.approved_at, o.created_at,
+		o.customer_id, p.partner_name AS customer_name, cu.display_name AS created_by, ap.display_name AS approved_by, o.approved_at, o.created_at, o.credit_override_by IS NOT NULL AS credit_overridden,
 		COUNT(l.id) AS line_count, COALESCE(SUM(l.order_qty),0) AS order_qty, COALESCE(SUM(l.allocated_qty),0) AS allocated_qty, COALESCE(SUM(l.shipped_qty),0) AS shipped_qty,
 		ROUND(COALESCE(SUM(l.order_qty * s.std_unit_weight_kg * l.unit_price),0), 2)::text AS est_amount,
 		COALESCE(SUM(l.shipped_amount),0)::text AS shipped_amount,

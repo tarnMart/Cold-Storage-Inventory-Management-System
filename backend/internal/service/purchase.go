@@ -22,17 +22,18 @@ type PurchaseService struct {
 // ---------------- 往来单位 ----------------
 
 type PartnerReq struct {
-	ID           int64  `json:"id"`
-	PartnerCode  string `json:"partner_code"`
-	PartnerName  string `json:"partner_name"`
-	PartnerType  string `json:"partner_type"`
-	ContactName  string `json:"contact_name"`
-	ContactPhone string `json:"contact_phone"`
-	Address      string `json:"address"`
-	TaxNo        string `json:"tax_no"`
-	PaymentDays  int    `json:"payment_days"`
-	Remark       string `json:"remark"`
-	Status       int    `json:"status"`
+	ID           int64           `json:"id"`
+	PartnerCode  string          `json:"partner_code"`
+	PartnerName  string          `json:"partner_name"`
+	PartnerType  string          `json:"partner_type"`
+	ContactName  string          `json:"contact_name"`
+	ContactPhone string          `json:"contact_phone"`
+	Address      string          `json:"address"`
+	TaxNo        string          `json:"tax_no"`
+	PaymentDays  int             `json:"payment_days"`
+	CreditLimit  decimal.Decimal `json:"credit_limit"` // 0 = 不控制
+	Remark       string          `json:"remark"`
+	Status       int             `json:"status"`
 }
 
 var partnerTypes = map[string]bool{"SUPPLIER": true, "CUSTOMER": true, "BOTH": true}
@@ -51,11 +52,14 @@ func (s *PurchaseService) SavePartner(ctx context.Context, r PartnerReq) (map[st
 	if r.Status == 0 {
 		r.Status = 1
 	}
+	if r.CreditLimit.IsNegative() {
+		return nil, biz("信用额度不能为负数")
+	}
 	var err error
 	if r.ID == 0 {
-		err = s.DB.QueryRow(ctx, `INSERT INTO base_partner (partner_code, partner_name, partner_type, contact_name, contact_phone, address, tax_no, payment_days, remark, status)
-			VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),NULLIF($7,''),$8,NULLIF($9,''),$10) RETURNING id`,
-			r.PartnerCode, r.PartnerName, r.PartnerType, r.ContactName, r.ContactPhone, r.Address, r.TaxNo, r.PaymentDays, r.Remark, r.Status).Scan(&r.ID)
+		err = s.DB.QueryRow(ctx, `INSERT INTO base_partner (partner_code, partner_name, partner_type, contact_name, contact_phone, address, tax_no, payment_days, remark, status, credit_limit)
+			VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),NULLIF($7,''),$8,NULLIF($9,''),$10,$11) RETURNING id`,
+			r.PartnerCode, r.PartnerName, r.PartnerType, r.ContactName, r.ContactPhone, r.Address, r.TaxNo, r.PaymentDays, r.Remark, r.Status, r.CreditLimit.Round(2)).Scan(&r.ID)
 	} else {
 		// 有未完结采购单的供应商不能改成纯客户或停用
 		var open int
@@ -65,10 +69,22 @@ func (s *PurchaseService) SavePartner(ctx context.Context, r PartnerReq) (map[st
 		if open > 0 && (r.PartnerType == "CUSTOMER" || r.Status != 1) {
 			return nil, biz("该供应商还有 %d 张未完结采购单，不能停用或改为纯客户", open)
 		}
+		// 有未结往来的一方不能被改掉（应收客户不能改纯供应商，应付供应商不能改纯客户）
+		var openAR, openAP int
+		if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE direction='AR'), COUNT(*) FILTER (WHERE direction='AP')
+			FROM fin_partner_bill WHERE partner_id=$1 AND status<>'PAID'`, r.ID).Scan(&openAR, &openAP); err != nil {
+			return nil, err
+		}
+		if openAR > 0 && r.PartnerType == "SUPPLIER" {
+			return nil, biz("该客户还有 %d 张未收应收单，不能改为纯供应商", openAR)
+		}
+		if openAP > 0 && r.PartnerType == "CUSTOMER" {
+			return nil, biz("该供应商还有 %d 张未付应付单，不能改为纯客户", openAP)
+		}
 		var tag interface{ RowsAffected() int64 }
 		tag, err = s.DB.Exec(ctx, `UPDATE base_partner SET partner_code=$2, partner_name=$3, partner_type=$4, contact_name=NULLIF($5,''), contact_phone=NULLIF($6,''),
-			address=NULLIF($7,''), tax_no=NULLIF($8,''), payment_days=$9, remark=NULLIF($10,''), status=$11 WHERE id=$1`,
-			r.ID, r.PartnerCode, r.PartnerName, r.PartnerType, r.ContactName, r.ContactPhone, r.Address, r.TaxNo, r.PaymentDays, r.Remark, r.Status)
+			address=NULLIF($7,''), tax_no=NULLIF($8,''), payment_days=$9, remark=NULLIF($10,''), status=$11, credit_limit=$12 WHERE id=$1`,
+			r.ID, r.PartnerCode, r.PartnerName, r.PartnerType, r.ContactName, r.ContactPhone, r.Address, r.TaxNo, r.PaymentDays, r.Remark, r.Status, r.CreditLimit.Round(2))
 		if err == nil && tag.RowsAffected() == 0 {
 			return nil, biz("往来单位不存在")
 		}
@@ -255,7 +271,7 @@ func poLineReceipt(ctx context.Context, tx pgx.Tx, lineID, ownerID, skuID int64,
 // ---------------- 查询 ----------------
 
 func (q *QueryService) Partners(c *gin.Context) (any, error) {
-	return q.rows(c, `SELECT p.id, p.partner_code, p.partner_name, p.partner_type, p.contact_name, p.contact_phone, p.address, p.tax_no, p.payment_days, p.remark, p.status,
+	return q.rows(c, `SELECT p.id, p.partner_code, p.partner_name, p.partner_type, p.contact_name, p.contact_phone, p.address, p.tax_no, p.payment_days, p.credit_limit::text, p.remark, p.status,
 		(SELECT COUNT(*) FROM pur_order o WHERE o.supplier_id=p.id AND o.status NOT IN ('CANCELLED')) AS po_count
 		FROM base_partner p WHERE ($1 = '' OR p.partner_type=$1 OR p.partner_type='BOTH') ORDER BY p.status, p.partner_code`, c.Query("type"))
 }

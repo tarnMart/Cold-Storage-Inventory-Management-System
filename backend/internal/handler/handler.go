@@ -222,6 +222,46 @@ func (a *API) Register(r *gin.Engine) {
 		return a.Pur.SOAction(ctx(c), uid(c), mw.ClaimsOf(c).Role, r)
 	}))
 
+	// 进销存 · 自营往来账（客户应收 / 供应商应付）
+	ledgerView := func(c *gin.Context) {
+		perm := "partner_ar.view"
+		if c.Query("direction") == "AP" {
+			perm = "partner_ap.view"
+		}
+		if !a.RBAC.Has(mw.ClaimsOf(c).Role, perm) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "无权限"})
+		}
+	}
+	authed.GET("/partner/ledger", ledgerView, a.list(a.Query.PartnerLedger))
+	authed.GET("/partner/bills", ledgerView, a.list(a.Query.PartnerBills))
+	authed.GET("/partner/payments", ledgerView, a.list(a.Query.PartnerPayments))
+	authed.GET("/partner/statement", ledgerView, func(c *gin.Context) {
+		v, err := a.Query.PartnerStatement(c)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, v)
+	})
+	authed.GET("/partner/credit", can("partner_ar.view", "sales.approve", "sales.edit"), func(c *gin.Context) {
+		v, err := a.Query.CustomerCredit(c)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, v)
+	})
+	authed.POST("/partner/payments", can("partner_ar.receive", "partner_ap.pay"), postJSON(func(c *gin.Context, r service.PaymentReq) (map[string]any, error) {
+		perm := map[string]string{"AR": "partner_ar.receive", "AP": "partner_ap.pay"}[r.Direction]
+		if perm == "" || !a.RBAC.Has(mw.ClaimsOf(c).Role, perm) {
+			return nil, &service.BizError{Msg: "无权限登记该方向的收付款"}
+		}
+		return a.Pur.RegisterPayment(ctx(c), uid(c), r)
+	}))
+	authed.POST("/partner/payments/void", can("partner_fin.void"), postJSON(func(c *gin.Context, r service.VoidPaymentReq) (map[string]any, error) {
+		return a.Pur.VoidPayment(ctx(c), r)
+	}))
+
 	// 3PL 月结与应收
 	authed.GET("/billing/statements", can("billing.view"), a.list(a.Query.Statements))
 	authed.GET("/billing/receipts", can("billing.view"), a.list(a.Query.Receipts))
