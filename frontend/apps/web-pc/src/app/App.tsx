@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { App as AntApp, Avatar, Badge, Button, ConfigProvider, Dropdown, Layout, Menu, Result, Space, Tooltip, type MenuProps } from 'antd';
 import {
   AuditOutlined, DashboardOutlined, DatabaseOutlined, ExportOutlined, ImportOutlined, LogoutOutlined,
-  AccountBookOutlined, BellOutlined, KeyOutlined, ShoppingCartOutlined, FileTextOutlined, TransactionOutlined, RollbackOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
+  AccountBookOutlined, BellOutlined, KeyOutlined, ShoppingCartOutlined, FileTextOutlined, TransactionOutlined, RollbackOutlined, TableOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import zhCN from 'antd/locale/zh_CN';
 import enUS from 'antd/locale/en_US';
@@ -28,6 +28,7 @@ import { PurchasePage } from '../features/purchase/PurchasePage';
 import { SalesPage } from '../features/sales/SalesPage';
 import { PartnerLedgerPage } from '../features/ledger/PartnerLedgerPage';
 import { ReturnsPage } from '../features/returns/ReturnsPage';
+import { StockMovementPage } from '../features/reports/StockMovementPage';
 import { useActiveAlarms } from '../features/iot/api';
 import { MasterDataPage } from '../features/master-data/MasterDataPage';
 import { BillingPage } from '../features/billing/BillingPage';
@@ -57,6 +58,7 @@ const MENU: MenuItem[] = [
     { key: '/sales', icon: <FileTextOutlined />, label: t('销售订单') },
     { key: '/returns', icon: <RollbackOutlined />, label: t('退货管理') },
     { key: '/ledger', icon: <TransactionOutlined />, label: t('往来账款') },
+    { key: '/stock-movement', icon: <TableOutlined />, label: t('收发存汇总') },
   ] },
   { type: 'group' as const, label: t('月台作业'), children: [
     { key: '/inbound', icon: <ImportOutlined />, label: t('入库抄码') },
@@ -154,6 +156,7 @@ function Shell() {
             <Route path="/sales" element={guard('/sales', <SalesPage />)} />
             <Route path="/ledger" element={guard('/ledger', <PartnerLedgerPage />)} />
             <Route path="/returns" element={guard('/returns', <ReturnsPage />)} />
+            <Route path="/stock-movement" element={guard('/stock-movement', <StockMovementPage />)} />
             <Route path="/users" element={guard('/users', <UsersPage />)} />
             <Route path="*" element={<Navigate to={homePath()} replace />} />
           </Routes>

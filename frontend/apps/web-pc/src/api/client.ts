@@ -71,6 +71,21 @@ async function request<T>(method: string, path: string, body?: unknown, idemKey?
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body: unknown, idemKey?: string) => request<T>('POST', path, body, idemKey),
+  /** 下载文件（带登录令牌与语言头），文件名取 Content-Disposition */
+  async download(path: string, fallbackName: string) {
+    const res = await fetch(apiUrl(path), { headers: { 'X-Auth-Token': auth.token, 'X-Lang': lang } });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new ApiError(data.error ?? t('请求失败 ({0})', [res.status]), data.code);
+    }
+    const cd = res.headers.get('Content-Disposition') ?? '';
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+    const name = m ? decodeURIComponent(m[1]) : fallbackName;
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
 };
 
 export const newIdemKey = () => crypto.randomUUID();

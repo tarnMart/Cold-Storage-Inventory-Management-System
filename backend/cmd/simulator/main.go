@@ -51,21 +51,22 @@ type skuInfo struct {
 }
 
 type sim struct {
-	ctx    context.Context
-	db     *pgxpool.Pool
-	rnd    *rand.Rand
-	at     time.Time // 业务时钟
-	inv    *service.InventoryService
-	ms     *service.MasterService
-	snap   *service.SnapshotService
-	bill   *service.BillingService
-	skus   []skuInfo
-	ops    struct{ careful, careless int64 }
-	stats  map[string]float64
-	endDay time.Time
-	iot    *iotRig
-	pur    *purRig
-	warns  []string
+	ctx      context.Context
+	db       *pgxpool.Pool
+	rnd      *rand.Rand
+	at       time.Time // 业务时钟
+	inv      *service.InventoryService
+	ms       *service.MasterService
+	snap     *service.SnapshotService
+	bill     *service.BillingService
+	skus     []skuInfo
+	ops      struct{ careful, careless int64 }
+	stats    map[string]float64
+	endDay   time.Time
+	startDay time.Time
+	iot      *iotRig
+	pur      *purRig
+	warns    []string
 }
 
 func main() {
@@ -98,6 +99,7 @@ func main() {
 		inv: &service.InventoryService{DB: db, RBAC: store}, ms: &service.MasterService{DB: db, RBAC: store},
 		snap: &service.SnapshotService{DB: db}, bill: &service.BillingService{DB: db}}
 	s.endDay = end
+	s.startDay = start
 	s.at = start.Add(5 * time.Hour)
 	s.ctx = service.WithClock(bg, func() time.Time { return s.at })
 
@@ -765,6 +767,39 @@ func (s *sim) reconcile(start, end time.Time) bool {
 		fmt.Printf("  %s %-44s 违规 %d\n", mark, "日终快照结存 ⇄ 当前余额回推", bad)
 	}
 
+	// 收发存汇总：全期账实一致（期末 + 期后变动 = 当前库存）；拆成前后两段时前段期末 = 后段期初
+	rep := &service.ReportService{DB: s.db}
+	mid := s.startDay.AddDate(0, 0, int(s.endDay.Sub(s.startDay).Hours()/24/2))
+	full, err1 := rep.StockMovement(ctx, service.MovementReq{From: s.startDay, To: s.endDay, GroupBy: "batch", ShowCost: true})
+	first, err2 := rep.StockMovement(ctx, service.MovementReq{From: s.startDay, To: mid, GroupBy: "batch", ShowCost: true})
+	second, err3 := rep.StockMovement(ctx, service.MovementReq{From: mid.AddDate(0, 0, 1), To: s.endDay, GroupBy: "batch", ShowCost: true})
+	if err1 != nil || err2 != nil || err3 != nil {
+		fmt.Printf("  ✗ 收发存汇总 执行失败: %v %v %v\n", err1, err2, err3)
+		ok = false
+	} else {
+		cont := 0
+		open2 := map[string]service.Qty{}
+		for _, r := range second.Rows {
+			open2[r.Key] = r.Open
+		}
+		for _, r := range first.Rows {
+			if o, has := open2[r.Key]; (has && (o.Qty != r.Close.Qty || !o.Kg.Equal(r.Close.Kg))) || (!has && (r.Close.Qty != 0 || !r.Close.Kg.IsZero())) {
+				cont++
+			}
+		}
+		for _, x := range []struct {
+			name string
+			n    int
+		}{{"收发存汇总 期末 + 期后变动 ⇄ 当前库存（按批次）", full.Unreconciled}, {"收发存汇总 前段期末 ⇄ 后段期初（按批次）", cont},
+			{"收发存汇总 未归类变动（应全部落入栏目）", btoi(!full.Total.Other.Kg.IsZero() || full.Total.Other.Qty != 0)}} {
+			mark := "✓"
+			if x.n != 0 {
+				mark, ok = "✗", false
+			}
+			fmt.Printf("  %s %-44s 违规 %d\n", mark, x.name, x.n)
+		}
+	}
+
 	// 账单明细合计：对每张已出账单重新读取固化明细并逐行加总
 	rows, _ := s.db.Query(ctx, `SELECT owner_id, period FROM fin_statement`)
 	type k struct {
@@ -874,4 +909,11 @@ func (s *sim) report(start, end time.Time) {
 			fmt.Println("    -", w)
 		}
 	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

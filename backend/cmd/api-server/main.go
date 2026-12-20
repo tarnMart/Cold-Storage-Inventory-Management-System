@@ -55,7 +55,7 @@ func main() {
 		Inv: &service.InventoryService{DB: db, RBAC: store}, Query: &service.QueryService{DB: db},
 		Master: &service.MasterService{DB: db, RBAC: store}, Bill: &service.BillingService{DB: db}, Profit: &service.ProfitService{DB: db},
 		IoT:   &service.IoTService{DB: db, Notifier: notifier},
-		Roles: &service.RoleService{DB: db, RBAC: store}, Pur: &service.PurchaseService{DB: db, RBAC: store}, RBAC: store}
+		Roles: &service.RoleService{DB: db, RBAC: store}, Pur: &service.PurchaseService{DB: db, RBAC: store}, Report: &service.ReportService{DB: db}, RBAC: store}
 	api.Register(r)
 	if dir := os.Getenv("STATIC_DIR"); dir != "" {
 		// 单机部署：同端口托管前端构建产物，省去 Nginx

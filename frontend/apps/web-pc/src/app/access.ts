@@ -15,6 +15,7 @@ export const ROUTE_PERMS: Record<string, string[]> = {
   '/purchase': ['purchase.view'],
   '/sales': ['sales.view'],
   '/ledger': ['partner_ar.view', 'partner_ap.view'],
+  '/stock-movement': ['inventory.view'],
   '/returns': ['sales.view', 'purchase.view', 'inbound.receive', 'outbound.ship', 'return.qc'],
   '/master': [], // 基础资料登录即可查看，维护按钮另按权限显示
   '/users': ['sys.user', 'sys.role'],

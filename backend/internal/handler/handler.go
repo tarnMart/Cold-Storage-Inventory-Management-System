@@ -29,6 +29,7 @@ type API struct {
 	IoT    *service.IoTService
 	Roles  *service.RoleService
 	Pur    *service.PurchaseService
+	Report *service.ReportService
 	RBAC   *rbac.Store
 }
 
@@ -114,6 +115,10 @@ func (a *API) Register(r *gin.Engine) {
 	authed.GET("/bi/room-heatmap/:roomId", can("inventory.view"), a.list(a.Query.RoomHeatmap))
 	authed.GET("/inventory/balances", can("inventory.view", "outbound.allocate", "outbound.ship"), a.list(a.Query.Balances))
 	authed.GET("/inventory/ledger", can("inventory.view"), a.list(a.Query.Ledger))
+	// 收发存汇总（成本与销售收入需「批次真实净利」权限）
+	authed.GET("/reports/stock-movement", can("inventory.view"), a.stockMovement)
+	authed.GET("/reports/stock-movement/detail", can("inventory.view"), a.stockMovementDetail)
+	authed.GET("/reports/stock-movement.xlsx", can("inventory.view"), a.stockMovementXLSX)
 
 	authed.POST("/inbound/receive-putaway", can("inbound.receive"), idem, postJSON(func(c *gin.Context, r service.InboundReq) (*service.InboundResp, error) {
 		r.IsInitInventory = false
