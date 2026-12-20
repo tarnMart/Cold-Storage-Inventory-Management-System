@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"github.com/tarnMart/cold-chain-wms/backend/internal/i18n"
 )
 
 type bodyWriter struct {
@@ -50,7 +52,7 @@ func Idempotency(locker Locker, db *pgxpool.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key := c.GetHeader("X-Idempotency-Key")
 		if len(key) < 8 || len(key) > 64 {
-			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "缺少或非法的 X-Idempotency-Key"})
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": i18n.T(c.Request, "缺少或非法的 X-Idempotency-Key")})
 			return
 		}
 		ctx := c.Request.Context()
@@ -67,7 +69,7 @@ func Idempotency(locker Locker, db *pgxpool.Pool) gin.HandlerFunc {
 			return
 		}
 		if !locker.TryLock(ctx, key) {
-			c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": "相同单据正在处理中，请勿重复提交"})
+			c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": i18n.T(c.Request, "相同单据正在处理中，请勿重复提交")})
 			return
 		}
 		defer locker.Unlock(key)

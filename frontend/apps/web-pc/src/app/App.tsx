@@ -5,6 +5,7 @@ import {
   AccountBookOutlined, BellOutlined, KeyOutlined, ShoppingCartOutlined, FileTextOutlined, TransactionOutlined, RollbackOutlined, FundOutlined, HeatMapOutlined, ThunderboltOutlined, ScanOutlined, SettingOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import zhCN from 'antd/locale/zh_CN';
+import enUS from 'antd/locale/en_US';
 import 'dayjs/locale/zh-cn';
 import dayjs from 'dayjs';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
@@ -33,9 +34,13 @@ import { BillingPage } from '../features/billing/BillingPage';
 import { UsersPage } from '../features/system/UsersPage';
 import { ChangePassword } from '../features/system/ChangePassword';
 import { canRoute, homePath } from './access';
+import { lang, t } from '../i18n';
+import { LangSwitch } from '../i18n/LangSwitch';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
-dayjs.locale('zh-cn');
+dayjs.locale(lang === 'en' ? 'en' : 'zh-cn');
+document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+document.title = t('冷链智控 WMS');
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, retry: 1, refetchOnWindowFocus: false } } });
 
 
@@ -46,37 +51,37 @@ const filterMenu = (items: MenuItem[]): MenuItem[] => items
   .filter((i) => (i.children ? i.children.length > 0 : canRoute(i.key!)));
 
 const MENU: MenuItem[] = [
-  { key: '/dashboard', icon: <DashboardOutlined />, label: '经营驾驶舱' },
-  { type: 'group' as const, label: '进销存', children: [
-    { key: '/purchase', icon: <ShoppingCartOutlined />, label: '采购订单' },
-    { key: '/sales', icon: <FileTextOutlined />, label: '销售订单' },
-    { key: '/returns', icon: <RollbackOutlined />, label: '退货管理' },
-    { key: '/ledger', icon: <TransactionOutlined />, label: '往来账款' },
+  { key: '/dashboard', icon: <DashboardOutlined />, label: t('经营驾驶舱') },
+  { type: 'group' as const, label: t('进销存'), children: [
+    { key: '/purchase', icon: <ShoppingCartOutlined />, label: t('采购订单') },
+    { key: '/sales', icon: <FileTextOutlined />, label: t('销售订单') },
+    { key: '/returns', icon: <RollbackOutlined />, label: t('退货管理') },
+    { key: '/ledger', icon: <TransactionOutlined />, label: t('往来账款') },
   ] },
-  { type: 'group' as const, label: '月台作业', children: [
-    { key: '/inbound', icon: <ImportOutlined />, label: '入库抄码' },
-    { key: '/outbound', icon: <ExportOutlined />, label: '出库过磅' },
-    { key: '/init', icon: <ScanOutlined />, label: '期初赋码' },
+  { type: 'group' as const, label: t('月台作业'), children: [
+    { key: '/inbound', icon: <ImportOutlined />, label: t('入库抄码') },
+    { key: '/outbound', icon: <ExportOutlined />, label: t('出库过磅') },
+    { key: '/init', icon: <ScanOutlined />, label: t('期初赋码') },
   ] },
-  { type: 'group' as const, label: '库存与风控', children: [
-    { key: '/inventory', icon: <DatabaseOutlined />, label: '批次库存台账' },
-    { key: '/heatmap', icon: <HeatMapOutlined />, label: '库位热力图' },
-    { key: '/iot', icon: <ThunderboltOutlined />, label: '温控与能耗' },
-    { key: '/audit', icon: <AuditOutlined />, label: '改磅风控审计' },
+  { type: 'group' as const, label: t('库存与风控'), children: [
+    { key: '/inventory', icon: <DatabaseOutlined />, label: t('批次库存台账') },
+    { key: '/heatmap', icon: <HeatMapOutlined />, label: t('库位热力图') },
+    { key: '/iot', icon: <ThunderboltOutlined />, label: t('温控与能耗') },
+    { key: '/audit', icon: <AuditOutlined />, label: t('改磅风控审计') },
   ] },
-  { type: 'group' as const, label: '经营与财务', children: [
-    { key: '/profit', icon: <FundOutlined />, label: '批次真实净利' },
-    { key: '/billing', icon: <AccountBookOutlined />, label: '3PL 月结对账' },
+  { type: 'group' as const, label: t('经营与财务'), children: [
+    { key: '/profit', icon: <FundOutlined />, label: t('批次真实净利') },
+    { key: '/billing', icon: <AccountBookOutlined />, label: t('3PL 月结对账') },
   ] },
-  { type: 'group' as const, label: '系统', children: [
-    { key: '/master', icon: <SettingOutlined />, label: '基础资料' },
-    { key: '/users', icon: <TeamOutlined />, label: '用户与权限' },
+  { type: 'group' as const, label: t('系统'), children: [
+    { key: '/master', icon: <SettingOutlined />, label: t('基础资料') },
+    { key: '/users', icon: <TeamOutlined />, label: t('用户与权限') },
   ] },
 ];
 
 function Clock() {
   const [now, setNow] = useState(dayjs());
-  useEffect(() => { const t = setInterval(() => setNow(dayjs()), 1000); return () => clearInterval(t); }, []);
+  useEffect(() => { const tx = setInterval(() => setNow(dayjs()), 1000); return () => clearInterval(tx); }, []);
   return <span className="mono clock">{now.format('MM-DD ddd HH:mm:ss')}</span>;
 }
 
@@ -87,7 +92,7 @@ function AlarmBell() {
   const open = (data ?? []).filter((a) => !a.ended_at).length;
   const pending = (data ?? []).filter((a) => !a.acked_at).length;
   return (
-    <Tooltip title={open ? `${open} 条告警进行中` : pending ? `${pending} 条告警待确认` : '温控运行正常'}>
+    <Tooltip title={open ? t('{0} 条告警进行中', [open]) : pending ? t('{0} 条告警待确认', [pending]) : t('温控运行正常')}>
       <Badge count={pending} size="small" offset={[-2, 2]}>
         <span className={`alarm-bell${open ? ' ringing' : ''}`} onClick={() => nav('/iot')}><BellOutlined /></span>
       </Badge>
@@ -107,26 +112,27 @@ function Shell() {
     queryFn: async () => { const m = await api.get<{ display_name: string; role: string; role_name: string; permissions: string[] }>('/api/v1/auth/me'); auth.setMe(m); return m; } });
   if (!auth.token) return <Navigate to="/login" replace />;
   const guard = (path: string, el: React.ReactNode) => (canRoute(path) ? el
-    : <Result status="403" title="没有访问权限" subTitle={`当前角色「${user?.roleName ?? user?.role}」未分配该功能，请联系管理员在「用户与权限」中调整。`}
-      extra={<Button type="primary" onClick={() => nav('/')}>返回首页</Button>} />);
+    : <Result status="403" title={t('没有访问权限')} subTitle={t('当前角色「{0}」未分配该功能，请联系管理员在「用户与权限」中调整。', [user?.roleName ?? user?.role])}
+      extra={<Button type="primary" onClick={() => nav('/')}>{t('返回首页')}</Button>} />);
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Layout.Sider width={200} collapsible collapsed={collapsed} onCollapse={setCollapsed} style={{ position: 'sticky', top: 0, height: '100vh' }}>
+      <Layout.Sider width={lang === 'en' ? 244 : 200} collapsible collapsed={collapsed} onCollapse={setCollapsed} style={{ position: 'sticky', top: 0, height: '100vh' }}>
         <div className="brand">
-          <span className="brand-logo">❄</span>{!collapsed && <div><div className="brand-name">冷链智控</div><div className="brand-sub">COLD-CHAIN WMS</div></div>}
+          <span className="brand-logo">❄</span>{!collapsed && <div><div className="brand-name">{t('冷链智控')}</div><div className="brand-sub">COLD-CHAIN WMS</div></div>}
         </div>
         <Menu theme="dark" mode="inline" selectedKeys={[loc.pathname]} items={filterMenu(MENU) as MenuProps['items']} onClick={(e) => nav(e.key)} />
       </Layout.Sider>
       <Layout>
         <Layout.Header className={`app-header${dark ? ' dark' : ''}`}>
-          <Space size={14}><span className="park">演示冷库园区</span><Clock /></Space>
+          <Space size={14}><span className="park">{t('演示冷库园区')}</span><Clock /></Space>
           <Space size={16}>
+            <LangSwitch />
             {canRoute('/iot') && <AlarmBell />}
             <ScaleStatusPill />
-            <Dropdown menu={{ items: [{ key: 'pw', icon: <KeyOutlined />, label: '修改密码', onClick: () => setPwOpen(true) }, { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => { auth.clear(); qc.clear(); nav('/login'); } }] }}>
+            <Dropdown menu={{ items: [{ key: 'pw', icon: <KeyOutlined />, label: t('修改密码'), onClick: () => setPwOpen(true) }, { key: 'logout', icon: <LogoutOutlined />, label: t('退出登录'), onClick: () => { auth.clear(); qc.clear(); nav('/login'); } }] }}>
               <Space style={{ cursor: 'pointer' }}>
                 <Avatar size="small" icon={<UserOutlined />} style={{ background: '#1062d6' }} />
-                <span>{user?.name}</span><span style={{ color: '#94a3b8', fontSize: 12 }}>{user?.roleName ?? user?.role}</span>
+                <span>{user?.name}</span><span style={{ color: '#94a3b8', fontSize: 13 }}>{t(user?.roleName ?? user?.role ?? '')}</span>
               </Space>
             </Dropdown>
           </Space>
@@ -160,7 +166,7 @@ function Shell() {
 
 export function App() {
   return (
-    <ConfigProvider locale={zhCN} theme={antdTheme}>
+    <ConfigProvider locale={lang === 'en' ? enUS : zhCN} theme={antdTheme}>
       <AntApp>
         <QueryClientProvider client={qc}>
           <HashRouter>

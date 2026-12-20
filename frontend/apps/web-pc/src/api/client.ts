@@ -1,6 +1,10 @@
+import { lang, t } from '../i18n';
 // 统一请求封装：自动带 JWT；过账接口带 X-Idempotency-Key（同一张单据重试复用同一个 key）。
 // 可部署在任意路径前缀之后（如反向代理 / 预览网关的 /xxx/8000/）：接口地址按当前页面所在目录拼接，不写死根路径。
-export class ApiError extends Error {}
+/** 后端业务错误：message 为当前语言的提示，code 供界面按类型分支（如 CREDIT_LIMIT） */
+export class ApiError extends Error {
+  constructor(message: string, public code?: string) { super(message); }
+}
 
 /** 浏览器存储不可用（隐私模式、受限 iframe）时退回内存，至少保证本次会话可用 */
 const store = (() => {
@@ -46,12 +50,13 @@ async function request<T>(method: string, path: string, body?: unknown, idemKey?
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   // 用独立请求头传令牌：网关可能截留 Authorization 头
   if (auth.token) headers['X-Auth-Token'] = auth.token;
+  headers['X-Lang'] = lang;
   if (idemKey) headers['X-Idempotency-Key'] = idemKey;
   let res: Response;
   try {
     res = await fetch(apiUrl(path), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw new ApiError('网络异常，无法连接服务器');
+    throw new ApiError(t('网络异常，无法连接服务器'));
   }
   const data = await res.json().catch(() => ({}));
   // 只有本系统判定的未登录才清除登录态；网关 / 代理返回的 401 只提示错误，不把用户踢下线
@@ -59,7 +64,7 @@ async function request<T>(method: string, path: string, body?: unknown, idemKey?
     auth.clear();
     location.hash = '#/login';
   }
-  if (!res.ok) throw new ApiError(data.error ?? (res.status === 401 ? '访问被网关拒绝（401），请刷新页面后重试' : `请求失败 (${res.status})`));
+  if (!res.ok) throw new ApiError(data.error ?? (res.status === 401 ? t('访问被网关拒绝（401），请刷新页面后重试') : t('请求失败 ({0})', [res.status])), data.code);
   return data as T;
 }
 

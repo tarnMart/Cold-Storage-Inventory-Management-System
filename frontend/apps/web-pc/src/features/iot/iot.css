@@ -11,19 +11,19 @@
 @keyframes iot-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,.0); } 50% { box-shadow: 0 0 0 4px rgba(220,38,38,.18); } }
 .iot-room-head { display: flex; align-items: center; justify-content: space-between; }
 .zone-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.iot-online { font-size: 12px; display: inline-flex; gap: 4px; align-items: center; padding: 1px 8px; border-radius: 10px; }
+.iot-online { font-size: 13px; display: inline-flex; gap: 4px; align-items: center; padding: 1px 8px; border-radius: 10px; }
 .iot-online.on { color: #16a34a; background: #f0fdf4; }
 .iot-online.off { color: #dc2626; background: #fef2f2; }
 .iot-temp { font-family: 'DIN Alternate', 'Roboto Mono', ui-monospace, monospace; font-size: 40px; font-weight: 700; line-height: 1.1; margin: 10px 0 2px; letter-spacing: -1px; display: flex; align-items: baseline; gap: 4px; }
 .iot-temp span { font-size: 16px; font-weight: 500; color: #94a3b8; }
 .iot-door { margin-left: 8px; align-self: center; }
-.iot-range { font-size: 11px; color: #94a3b8; }
+.iot-range { font-size: 12px; color: #94a3b8; }
 .iot-stats { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e6ebf2; }
-.iot-stats label, .mini-kpi label { display: block; font-size: 11px; color: #94a3b8; }
+.iot-stats label, .mini-kpi label { display: block; font-size: 12px; color: #94a3b8; }
 .iot-stats b, .mini-kpi b { font-size: 14px; color: #0f172a; font-family: 'Roboto Mono', ui-monospace, monospace; }
-.iot-stats i, .mini-kpi i { font-style: normal; font-size: 11px; color: #94a3b8; margin-left: 2px; }
+.iot-stats i, .mini-kpi i { font-style: normal; font-size: 12px; color: #94a3b8; margin-left: 2px; }
 .iot-alarms { margin-top: 8px; }
 .mini-kpi { background: #f8fafc; border-radius: 8px; padding: 6px 10px; }
 .mini-kpi b { font-size: 18px; }
-.tariff { display: inline-flex; width: 220px; height: 16px; border-radius: 8px; overflow: hidden; font-size: 10px; color: #fff; line-height: 16px; text-align: center; }
-.iot-banner .ant-alert-description { font-size: 12px; }
+.tariff { display: inline-flex; width: 220px; height: 16px; border-radius: 8px; overflow: hidden; font-size: 12px; color: #fff; line-height: 16px; text-align: center; }
+.iot-banner .ant-alert-description { font-size: 13px; }

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import { api, newIdemKey, type List } from './client';
 import type { Location, Owner, Partner, Sku } from './types';
+import { t } from '../i18n';
 
 export const useOwners = (all = false) =>
   useQuery({ queryKey: ['owners', all], queryFn: () => api.get<List<Owner>>(`/api/v1/master/owners${all ? '?all=1' : ''}`), select: (d) => d.items });
@@ -20,7 +21,7 @@ export const usePartners = (type = '') =>
   useQuery({ queryKey: ['partners', type], queryFn: () => api.get<List<Partner>>(`/api/v1/master/partners?type=${type}`), select: (d) => d.items });
 
 /** 写操作统一封装：成功提示 + 失效相关缓存；idem=true 时带幂等键 */
-export function useSave<Req, Resp = unknown>(path: string, invalidate: string[], okMsg = '已保存', idem = false) {
+export function useSave<Req, Resp = unknown>(path: string, invalidate: string[], okMsg = t('已保存'), idem = false) {
   const qc = useQueryClient();
   const { message } = App.useApp();
   return useMutation({

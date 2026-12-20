@@ -7,6 +7,7 @@ import type { Room } from '../../api/types';
 import { PageHead } from '../../components/PageHead';
 import { ZONE_COLOR } from '../../theme';
 import { ALARM, LEVEL_COLOR, tempLevel, useIoTRooms } from '../iot/api';
+import { t } from '../../i18n';
 
 interface Cell {
   id: number; loc_code: string; loc_type: string; aisle_no: string | null; rack_no: string | null; level_no: number; x: number; y: number; is_locked: boolean;
@@ -21,9 +22,9 @@ const CW = 30, LH = 12, GAP = 4, AISLE_GAP = 26, LEFT = 64, TOP = 26;
 
 // 库龄：0 天 绿 → 30 天 黄 → 60+ 天 红
 function ageColor(d: number) {
-  const t = Math.min(1, d / 60);
+  const tx = Math.min(1, d / 60);
   const lerp = (a: number[], b: number[], k: number) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
-  const [r, g, b] = t < 0.5 ? lerp([16, 185, 129], [245, 158, 11], t * 2) : lerp([245, 158, 11], [239, 68, 68], (t - 0.5) * 2);
+  const [r, g, b] = tx < 0.5 ? lerp([16, 185, 129], [245, 158, 11], tx * 2) : lerp([245, 158, 11], [239, 68, 68], (tx - 0.5) * 2);
   return `rgb(${r},${g},${b})`;
 }
 
@@ -62,35 +63,35 @@ export function HeatmapPage() {
     }
   };
 
-  const legend: [string, string][] = mode === 'age' ? [['#10b981', '0 天'], ['#f59e0b', '30 天'], ['#ef4444', '≥60 天']]
-    : mode === 'expiry' ? [['#10b981', '效期充足'], ['#f59e0b', '临近预警'], ['#ef4444', '临期/过期']]
-    : mode === 'owner' ? owners.map((o) => [ownerColor(o), o.replace(/（.*）/, '')]) : [[ZONE_FILL[room?.temp_zone ?? 'FROZEN'], '已占用']];
+  const legend: [string, string][] = mode === 'age' ? [['#10b981', t('0 天')], ['#f59e0b', t('30 天')], ['#ef4444', t('≥60 天')]]
+    : mode === 'expiry' ? [['#10b981', t('效期充足')], ['#f59e0b', t('临近预警')], ['#ef4444', t('临期/过期')]]
+    : mode === 'owner' ? owners.map((o) => [ownerColor(o), o.replace(/（.*）/, '')]) : [[ZONE_FILL[room?.temp_zone ?? 'FROZEN'], t('已占用')]];
 
   return (
     <div className="page">
-      <PageHead title="库位热力图" sub="冷间 2D 平面：行 = 巷道，列 = 货架排，每格自下而上为层；切换着色维度查看占用、库龄、效期与货主分布" />
+      <PageHead title={t('库位热力图')} sub={t('冷间 2D 平面：行 = 巷道，列 = 货架排，每格自下而上为层；切换着色维度查看占用、库龄、效期与货主分布')} />
       <Card size="small" styles={{ body: { padding: '10px 14px' } }}>
         <Space wrap size={12} style={{ width: '100%', justifyContent: 'space-between' }}>
           <Segmented value={rid} onChange={(v) => { setRoomId(v as number); setPicked(null); }}
             options={(rooms.data ?? []).map((r) => ({ value: r.id, label: <Space size={6}><span style={{ width: 8, height: 8, borderRadius: 4, display: 'inline-block', background: ZONE_FILL[r.temp_zone] }} />{r.room_name}</Space> }))} />
-          <Segmented value={mode} onChange={(v) => setMode(v as Mode)} options={[{ label: '占用', value: 'occupy' }, { label: '库龄', value: 'age' }, { label: '效期', value: 'expiry' }, { label: '货主', value: 'owner' }]} />
+          <Segmented value={mode} onChange={(v) => setMode(v as Mode)} options={[{ label: t('占用'), value: 'occupy' }, { label: t('库龄'), value: 'age' }, { label: t('效期'), value: 'expiry' }, { label: t('货主'), value: 'owner' }]} />
         </Space>
       </Card>
       <Row gutter={12}>
-        {[['托位总数', stats.total, ''], ['已占用', stats.occ, stats.total ? `${Math.round((stats.occ / stats.total) * 100)}%` : ''], ['空闲', stats.total - stats.occ - stats.locked, ''],
-          ['在库吨位', stats.ton, '吨'], ['平均库龄', stats.avgAge, '天'], ['临期托盘', stats.near, '托']].map(([l, v, u]) => (
-          <Col span={4} key={l as string}><Card size="small" className="kpi-card"><div style={{ color: '#64748b', fontSize: 12 }}>{l}</div>
-            <div className="mono" style={{ fontSize: 22, fontWeight: 700, color: l === '临期托盘' && Number(v) > 0 ? '#dc2626' : '#0f172a' }}>{v}<span style={{ fontSize: 12, color: '#64748b', marginLeft: 4 }}>{u}</span></div></Card></Col>))}
+        {[[t('托位总数'), stats.total, ''], [t('已占用'), stats.occ, stats.total ? `${Math.round((stats.occ / stats.total) * 100)}%` : ''], [t('空闲'), stats.total - stats.occ - stats.locked, ''],
+          [t('在库吨位'), stats.ton, t('吨')], [t('平均库龄'), stats.avgAge, t('天')], [t('临期托盘'), stats.near, t('托')]].map(([l, v, u]) => (
+          <Col span={4} key={l as string}><Card size="small" className="kpi-card"><div style={{ color: '#64748b', fontSize: 13 }}>{l}</div>
+            <div className="mono" style={{ fontSize: 22, fontWeight: 700, color: l === t('临期托盘') && Number(v) > 0 ? '#dc2626' : '#0f172a' }}>{v}<span style={{ fontSize: 13, color: '#64748b', marginLeft: 4 }}>{u}</span></div></Card></Col>))}
       </Row>
-      <Card size="small" title={room ? <Space>{room.room_name}<Tag color={ZONE_COLOR[room.temp_zone]}>{TEMP_ZONES[room.temp_zone as keyof typeof TEMP_ZONES]}</Tag>
-        <span style={{ color: '#94a3b8', fontSize: 12, fontWeight: 400 }}>设定 {Number(room.min_temp_c)} ~ {Number(room.max_temp_c)} ℃</span>
-        {live?.temp_c != null && <span className="mono" style={{ fontWeight: 700, color: LEVEL_COLOR[tempLevel(live)] }}>实时 {Number(live.temp_c).toFixed(1)}℃{live.humidity_pct ? ` · ${Number(live.humidity_pct).toFixed(0)}%RH` : ''}</span>}
-        {live?.door_open && <Tag color="orange">门开</Tag>}
-        {live?.active_types && [...new Set(live.active_types.split(','))].map((t) => <Tag key={t} color={ALARM[t]?.color}>{ALARM[t]?.label}</Tag>)}</Space> : '冷间'}
-        extra={<Space size={14}>{legend.map(([c, t]) => <Space size={4} key={t}><span style={{ width: 12, height: 12, borderRadius: 3, background: c, display: 'inline-block' }} /><span style={{ fontSize: 12 }}>{t}</span></Space>)}
-          <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, background: '#eef2f7', display: 'inline-block', border: '1px solid #dbe2ec' }} /><span style={{ fontSize: 12 }}>空位</span></Space>
-          <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, border: '2px solid #f59e0b', display: 'inline-block' }} /><span style={{ fontSize: 12 }}>拆零位</span></Space></Space>}>
-        {cells.isLoading ? <Skeleton active /> : !data.length ? <Empty description="该冷间尚未生成库位" /> : (
+      <Card size="small" title={room ? <Space>{room.room_name}<Tag color={ZONE_COLOR[room.temp_zone]}>{t(TEMP_ZONES[room.temp_zone as keyof typeof TEMP_ZONES])}</Tag>
+        <span style={{ color: '#94a3b8', fontSize: 13, fontWeight: 400 }}>{t('设定')} {Number(room.min_temp_c)} ~ {Number(room.max_temp_c)} ℃</span>
+        {live?.temp_c != null && <span className="mono" style={{ fontWeight: 700, color: LEVEL_COLOR[tempLevel(live)] }}>{t('实时')} {Number(live.temp_c).toFixed(1)}℃{live.humidity_pct ? ` · ${Number(live.humidity_pct).toFixed(0)}%RH` : ''}</span>}
+        {live?.door_open && <Tag color="orange">{t('门开')}</Tag>}
+        {live?.active_types && [...new Set(live.active_types.split(','))].map((tx) => <Tag key={tx} color={ALARM[tx]?.color}>{ALARM[tx]?.label}</Tag>)}</Space> : t('冷间')}
+        extra={<Space size={14}>{legend.map(([c, tx]) => <Space size={4} key={tx}><span style={{ width: 12, height: 12, borderRadius: 3, background: c, display: 'inline-block' }} /><span style={{ fontSize: 13 }}>{tx}</span></Space>)}
+          <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, background: '#eef2f7', display: 'inline-block', border: '1px solid #dbe2ec' }} /><span style={{ fontSize: 13 }}>{t('空位')}</span></Space>
+          <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, border: '2px solid #f59e0b', display: 'inline-block' }} /><span style={{ fontSize: 13 }}>{t('拆零位')}</span></Space></Space>}>
+        {cells.isLoading ? <Skeleton active /> : !data.length ? <Empty description={t('该冷间尚未生成库位')} /> : (
           <div style={{ overflowX: 'auto', position: 'relative' }} onMouseLeave={() => setHover(null)}>
             <svg viewBox={`0 0 ${W} ${H}`} style={{ display: 'block', margin: '0 auto', width: '100%', maxWidth: W * 2.2, maxHeight: 'calc(100vh - 330px)', minHeight: 240 }}>
               <defs>
@@ -102,7 +103,7 @@ export function HeatmapPage() {
                 <g key={y}>
                   <text x={8} y={rowY(y) + bayH / 2 + 4} fontSize={12} fontWeight={600} fill="#475569">A{String(y + 1).padStart(2, '0')}</text>
                   <line x1={LEFT - 6} x2={W - 10} y1={rowY(y) + bayH + AISLE_GAP / 2 - 2} y2={rowY(y) + bayH + AISLE_GAP / 2 - 2} stroke="#cbd5e1" strokeDasharray="4 4" />
-                  <text x={W - 12} y={rowY(y) + bayH + AISLE_GAP / 2 - 6} fontSize={9} fill="#cbd5e1" textAnchor="end">叉车通道 →</text>
+                  <text x={W - 12} y={rowY(y) + bayH + AISLE_GAP / 2 - 6} fontSize={9} fill="#cbd5e1" textAnchor="end">{t('叉车通道 →')}</text>
                 </g>))}
               {data.map((c) => {
                 const x = LEFT + c.x * (CW + GAP), y = rowY(c.y) + (maxL - c.level_no) * (LH + 2);
@@ -116,28 +117,28 @@ export function HeatmapPage() {
               })}
             </svg>
             {hover && (
-              <div style={{ position: 'absolute', left: hover.x + 14, top: hover.y + 10, pointerEvents: 'none', background: 'rgba(15,23,42,.92)', color: '#e2e8f0', padding: '8px 10px', borderRadius: 8, fontSize: 12, boxShadow: '0 8px 24px rgba(0,0,0,.2)', whiteSpace: 'nowrap', zIndex: 5 }}>
-                <div className="mono" style={{ fontWeight: 600 }}>{hover.c.loc_code}{hover.c.loc_type === 'PICK_FACE' && ' · 拆零位'}{hover.c.is_locked && ' · 锁定'}</div>
+              <div style={{ position: 'absolute', left: hover.x + 14, top: hover.y + 10, pointerEvents: 'none', background: 'rgba(15,23,42,.92)', color: '#e2e8f0', padding: '8px 10px', borderRadius: 8, fontSize: 13, boxShadow: '0 8px 24px rgba(0,0,0,.2)', whiteSpace: 'nowrap', zIndex: 5 }}>
+                <div className="mono" style={{ fontWeight: 600 }}>{hover.c.loc_code}{hover.c.loc_type === 'PICK_FACE' && t(' · 拆零位')}{hover.c.is_locked && t(' · 锁定')}</div>
                 {hover.c.qty ? <>
                   <div>{hover.c.sku_name}</div>
-                  <div style={{ color: '#94a3b8' }}>{hover.c.qty} 件 · {D(hover.c.weight_kg ?? 0).toFixed(1)} kg · 库龄 {hover.c.age_days} 天 · 剩余效期 {hover.c.days_to_expire} 天</div>
-                </> : <div style={{ color: '#94a3b8' }}>空位</div>}
+                  <div style={{ color: '#94a3b8' }}>{hover.c.qty} {t('件 ·')} {D(hover.c.weight_kg ?? 0).toFixed(1)} {t('kg · 库龄')} {hover.c.age_days} {t('天 · 剩余效期')} {hover.c.days_to_expire} {t('天')}</div>
+                </> : <div style={{ color: '#94a3b8' }}>{t('空位')}</div>}
               </div>)}
           </div>)}
       </Card>
       <Drawer title={picked?.loc_code} open={!!picked} onClose={() => setPicked(null)} width={380} mask={false}>
         {picked && (picked.qty ? (
           <Descriptions column={1} size="small" bordered>
-            <Descriptions.Item label="商品">{picked.sku_name}</Descriptions.Item>
-            <Descriptions.Item label="货主">{picked.owner_name}</Descriptions.Item>
-            <Descriptions.Item label="批次"><span className="mono">{picked.batch_no}</span></Descriptions.Item>
-            <Descriptions.Item label="托盘 LPN"><span className="mono">{picked.lpn_code}</span></Descriptions.Item>
-            <Descriptions.Item label="件数 / 实重">{picked.qty} 件 / {D(picked.weight_kg ?? 0).toFixed(1)} kg{picked.locked_qty ? <Tag color="blue" style={{ marginLeft: 6 }}>锁定 {picked.locked_qty}</Tag> : null}</Descriptions.Item>
-            <Descriptions.Item label="库龄">{picked.age_days} 天</Descriptions.Item>
-            <Descriptions.Item label="剩余效期"><Tag color={(picked.days_to_expire ?? 999) <= (picked.warn_days_before_exp ?? 30) ? 'red' : 'green'}>{picked.days_to_expire} 天</Tag></Descriptions.Item>
-            <Descriptions.Item label="位置">巷道 {picked.aisle_no} · 排 {picked.rack_no} · 第 {picked.level_no} 层</Descriptions.Item>
+            <Descriptions.Item label={t('商品')}>{picked.sku_name}</Descriptions.Item>
+            <Descriptions.Item label={t('货主')}>{picked.owner_name}</Descriptions.Item>
+            <Descriptions.Item label={t('批次')}><span className="mono">{picked.batch_no}</span></Descriptions.Item>
+            <Descriptions.Item label={t('托盘 LPN')}><span className="mono">{picked.lpn_code}</span></Descriptions.Item>
+            <Descriptions.Item label={t('件数 / 实重')}>{picked.qty} {t('件 /')} {D(picked.weight_kg ?? 0).toFixed(1)} kg{picked.locked_qty ? <Tag color="blue" style={{ marginLeft: 6 }}>{t('锁定')} {picked.locked_qty}</Tag> : null}</Descriptions.Item>
+            <Descriptions.Item label={t('库龄')}>{picked.age_days} {t('天')}</Descriptions.Item>
+            <Descriptions.Item label={t('剩余效期')}><Tag color={(picked.days_to_expire ?? 999) <= (picked.warn_days_before_exp ?? 30) ? 'red' : 'green'}>{picked.days_to_expire} {t('天')}</Tag></Descriptions.Item>
+            <Descriptions.Item label={t('位置')}>{t('巷道')} {picked.aisle_no} {t('· 排')} {picked.rack_no} {t('· 第')} {picked.level_no} {t('层')}</Descriptions.Item>
           </Descriptions>
-        ) : <Empty description={picked.is_locked ? '库位已锁定（盘点/维修）' : '空位，可上架'} />)}
+        ) : <Empty description={picked.is_locked ? t('库位已锁定（盘点/维修）') : t('空位，可上架')} />)}
       </Drawer>
     </div>
   );

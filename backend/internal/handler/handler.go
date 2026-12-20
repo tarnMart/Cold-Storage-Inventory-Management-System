@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/tarnMart/cold-chain-wms/backend/internal/i18n"
 	mw "github.com/tarnMart/cold-chain-wms/backend/internal/middleware"
 	"github.com/tarnMart/cold-chain-wms/backend/internal/rbac"
 	"github.com/tarnMart/cold-chain-wms/backend/internal/service"
@@ -33,10 +35,14 @@ type API struct {
 func fail(c *gin.Context, err error) {
 	var be *service.BizError
 	if errors.As(err, &be) {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": be.Msg})
+		body := gin.H{"error": i18n.T(c.Request, be.Msg)}
+		if be.Code != "" {
+			body["code"] = be.Code
+		}
+		c.JSON(http.StatusUnprocessableEntity, body)
 		return
 	}
-	c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
+	c.JSON(http.StatusInternalServerError, gin.H{"error": i18n.T(c.Request, "服务器内部错误")})
 	_ = c.Error(err)
 }
 
@@ -45,7 +51,7 @@ func postJSON[Req any, Resp any](fn func(c *gin.Context, r Req) (Resp, error)) g
 	return func(c *gin.Context) {
 		var r Req
 		if err := c.ShouldBindJSON(&r); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数错误: " + err.Error()})
+			c.JSON(http.StatusBadRequest, gin.H{"error": i18n.T(c.Request, "请求参数错误: "+err.Error())})
 			return
 		}
 		resp, err := fn(c, r)
@@ -72,7 +78,7 @@ func (a *API) Register(r *gin.Engine) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
 		var r service.IngestReq
 		if err := c.ShouldBindJSON(&r); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数错误: " + err.Error()})
+			c.JSON(http.StatusBadRequest, gin.H{"error": i18n.T(c.Request, "请求参数错误: "+err.Error())})
 			return
 		}
 		resp, err := a.IoT.Ingest(c.Request.Context(), dev, r)
@@ -164,8 +170,25 @@ func (a *API) Register(r *gin.Engine) {
 	authed.POST("/sys/users", can("sys.user"), postJSON(func(c *gin.Context, r service.UserReq) (map[string]any, error) {
 		return a.Master.SaveUser(ctx(c), uid(c), r)
 	}))
-	authed.GET("/sys/permissions", can("sys.role", "sys.user"), func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"items": rbac.Catalog}) })
-	authed.GET("/sys/roles", can("sys.role", "sys.user"), a.list(func(c *gin.Context) (any, error) { return a.Roles.List(ctx(c)) }))
+	authed.GET("/sys/permissions", can("sys.role", "sys.user"), func(c *gin.Context) {
+		items := make([]rbac.Perm, len(rbac.Catalog))
+		for i, p := range rbac.Catalog {
+			items[i] = rbac.Perm{Code: p.Code, Group: i18n.T(c.Request, p.Group), Label: i18n.T(c.Request, p.Label), Desc: i18n.T(c.Request, p.Desc)}
+		}
+		c.JSON(http.StatusOK, gin.H{"items": items})
+	})
+	authed.GET("/sys/roles", can("sys.role", "sys.user"), a.list(func(c *gin.Context) (any, error) {
+		rows, err := a.Roles.List(ctx(c))
+		for _, r := range rows { // 内置角色的名称 / 说明按语言输出；自建角色名是数据，原样返回
+			if b, _ := r["is_builtin"].(bool); b {
+				r["name"] = i18n.T(c.Request, fmt.Sprint(r["name"]))
+				if d, ok := r["description"].(string); ok {
+					r["description"] = i18n.T(c.Request, d)
+				}
+			}
+		}
+		return rows, err
+	}))
 	authed.POST("/sys/roles", can("sys.role"), postJSON(func(c *gin.Context, r service.RoleReq) (map[string]any, error) {
 		return a.Roles.Save(ctx(c), mw.ClaimsOf(c).Role, r)
 	}))
@@ -229,7 +252,7 @@ func (a *API) Register(r *gin.Engine) {
 			perm = "partner_ap.view"
 		}
 		if !a.RBAC.Has(mw.ClaimsOf(c).Role, perm) {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "无权限"})
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": i18n.T(c.Request, "无权限")})
 		}
 	}
 	authed.GET("/partner/ledger", ledgerView, a.list(a.Query.PartnerLedger))
@@ -279,7 +302,7 @@ func (a *API) Register(r *gin.Engine) {
 			dir = "SALES"
 		}
 		if !a.Pur.CanViewReturn(role(c), dir) {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "无权限"})
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": i18n.T(c.Request, "无权限")})
 		}
 	}
 	authed.GET("/returns", returnView, a.list(a.Query.Returns))
@@ -342,7 +365,7 @@ func (a *API) me(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"id": cl.UserID, "username": username, "display_name": name, "role": cl.Role,
-		"role_name": a.RBAC.RoleName(cl.Role), "is_admin": a.RBAC.IsAdmin(cl.Role), "permissions": a.RBAC.Perms(cl.Role)})
+		"role_name": i18n.T(c.Request, a.RBAC.RoleName(cl.Role)), "is_admin": a.RBAC.IsAdmin(cl.Role), "permissions": a.RBAC.Perms(cl.Role)})
 }
 
 func (a *API) list(fn func(c *gin.Context) (any, error)) gin.HandlerFunc {
@@ -359,7 +382,7 @@ func (a *API) list(fn func(c *gin.Context) (any, error)) gin.HandlerFunc {
 func (a *API) login(c *gin.Context) {
 	var req struct{ Username, Password string }
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, gin.H{"error": "参数错误"})
+		c.JSON(400, gin.H{"error": i18n.T(c.Request, "参数错误")})
 		return
 	}
 	var id int64
@@ -368,7 +391,7 @@ func (a *API) login(c *gin.Context) {
 	err := a.DB.QueryRow(c, `SELECT id, password_hash, role, display_name, owner_id FROM sys_user WHERE username=$1 AND status=1`, req.Username).
 		Scan(&id, &hash, &role, &name, &owner)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil) {
-		c.JSON(401, gin.H{"error": "用户名或密码错误"})
+		c.JSON(401, gin.H{"error": i18n.T(c.Request, "用户名或密码错误")})
 		return
 	} else if err != nil {
 		fail(c, err)
@@ -383,5 +406,5 @@ func (a *API) login(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"token": tok, "role": role, "display_name": name, "role_name": a.RBAC.RoleName(role), "permissions": a.RBAC.Perms(role)})
+	c.JSON(200, gin.H{"token": tok, "role": role, "display_name": name, "role_name": i18n.T(c.Request, a.RBAC.RoleName(role)), "permissions": a.RBAC.Perms(role)})
 }

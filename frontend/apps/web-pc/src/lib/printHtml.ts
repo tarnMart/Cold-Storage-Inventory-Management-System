@@ -3,7 +3,7 @@ export const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const BASE_CSS = `
-  body { font-family: "PingFang SC","Microsoft YaHei",sans-serif; font-size: 12px; color: #111; margin: 16px; }
+  body { font-family: "PingFang SC","Microsoft YaHei",sans-serif; font-size: 13px; color: #111; margin: 16px; }
   h1 { font-size: 18px; text-align: center; margin: 0 0 8px; }
   .meta { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-bottom: 8px; }
   table { width: 100%; border-collapse: collapse; }

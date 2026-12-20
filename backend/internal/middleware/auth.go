@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/tarnMart/cold-chain-wms/backend/internal/i18n"
 	"github.com/tarnMart/cold-chain-wms/backend/internal/rbac"
 )
 
@@ -34,7 +35,7 @@ const AuthCode = "WMS_AUTH"
 
 func unauthorized(c *gin.Context, msg string) {
 	c.Header("X-WMS-Auth", "required")
-	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": msg, "code": AuthCode})
+	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": i18n.T(c.Request, msg), "code": AuthCode})
 }
 
 // Auth 校验令牌后以库里的用户状态与角色为准：停用、改角色在缓存 TTL（10 秒）内生效，不必等令牌过期。
@@ -72,7 +73,7 @@ func RequirePerm(store *rbac.Store, perms ...string) gin.HandlerFunc {
 				return
 			}
 		}
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "无权限：需要「" + label(perms[0]) + "」权限，请联系管理员分配"})
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": i18n.T(c.Request, "无权限：需要「"+label(perms[0])+"」权限，请联系管理员分配")})
 	}
 }
 

@@ -4,8 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "build": "node scripts/i18n-check.cjs && tsc -b && vite build",
+    "preview": "vite preview",
+    "i18n:check": "node scripts/i18n-check.cjs"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",

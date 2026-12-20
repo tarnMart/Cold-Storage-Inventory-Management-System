@@ -18,10 +18,14 @@ import (
 )
 
 // BizError 是可直接返回给前端的业务错误 (HTTP 422)。
-type BizError struct{ Msg string }
+// BizError 是给用户看的业务错误（422）。Msg 为中文，接口层按请求语言翻译；Code 供前端按类型分支。
+type BizError struct {
+	Msg  string
+	Code string
+}
 
 func (e *BizError) Error() string       { return e.Msg }
-func biz(format string, a ...any) error { return &BizError{fmt.Sprintf(format, a...)} }
+func biz(format string, a ...any) error { return &BizError{Msg: fmt.Sprintf(format, a...)} }
 
 type InventoryService struct {
 	DB   *pgxpool.Pool

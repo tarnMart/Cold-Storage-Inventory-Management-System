@@ -1,6 +1,7 @@
 // Web Serial 直连地磅。页面不直接碰 navigator.serial，只用本适配器 + useDock 读数。
 import { StabilityDetector, parseScaleFrame, splitFrames } from '@cold/shared-core';
 import { useDock } from '../stores/dock';
+import { t } from '../i18n';
 
 export class WebSerialScaleAdapter {
   private port: SerialPort | null = null;
@@ -11,7 +12,7 @@ export class WebSerialScaleAdapter {
   isOpen() { return this.port !== null; }
 
   async connect(baudRate = 9600) {
-    if (!WebSerialScaleAdapter.supported()) throw new Error('当前浏览器不支持 Web Serial，请使用 Chrome / Edge');
+    if (!WebSerialScaleAdapter.supported()) throw new Error(t('当前浏览器不支持 Web Serial，请使用 Chrome / Edge'));
     const ports = await navigator.serial.getPorts();
     this.port = ports[0] ?? (await navigator.serial.requestPort());
     await this.port.open({ baudRate, dataBits: 8, stopBits: 1, parity: 'none' });

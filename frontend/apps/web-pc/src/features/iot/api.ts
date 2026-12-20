@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api, type List } from '../../api/client';
+import { t } from '../../i18n';
 
 export interface IoTRoom {
   id: number; room_code: string; room_name: string; temp_zone: string; min_temp_c: string; max_temp_c: string; alarm_tolerance_c: string;
@@ -13,7 +14,7 @@ export interface Alarm {
 }
 
 export const ALARM: Record<string, { label: string; color: string }> = {
-  OVER_TEMP: { label: '超温', color: 'red' }, UNDER_TEMP: { label: '低温', color: 'geekblue' }, DOOR_OPEN: { label: '门未关', color: 'orange' }, OFFLINE: { label: '设备离线', color: 'default' },
+  OVER_TEMP: { label: t('超温'), color: 'red' }, UNDER_TEMP: { label: t('低温'), color: 'geekblue' }, DOOR_OPEN: { label: t('门未关'), color: 'orange' }, OFFLINE: { label: t('设备离线'), color: 'default' },
 };
 
 /** 进行中或待确认的告警：顶栏铃铛与温控页共用，30 秒轮询 */
@@ -28,9 +29,9 @@ export const useIoTRooms = () => useQuery({
 /** 温度状态：在设定区间内 / 容差带 / 超限 */
 export function tempLevel(r: Pick<IoTRoom, 'temp_c' | 'min_temp_c' | 'max_temp_c' | 'alarm_tolerance_c'>): 'ok' | 'warn' | 'alarm' | 'none' {
   if (r.temp_c == null) return 'none';
-  const t = Number(r.temp_c), lo = Number(r.min_temp_c), hi = Number(r.max_temp_c), tol = Number(r.alarm_tolerance_c);
-  if (t > hi + tol || t < lo - tol) return 'alarm';
-  if (t > hi || t < lo) return 'warn';
+  const tx = Number(r.temp_c), lo = Number(r.min_temp_c), hi = Number(r.max_temp_c), tol = Number(r.alarm_tolerance_c);
+  if (tx > hi + tol || tx < lo - tol) return 'alarm';
+  if (tx > hi || tx < lo) return 'warn';
   return 'ok';
 }
 export const LEVEL_COLOR = { ok: '#16a34a', warn: '#d97706', alarm: '#dc2626', none: '#94a3b8' };

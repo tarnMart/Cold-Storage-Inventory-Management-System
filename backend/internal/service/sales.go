@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -161,8 +162,8 @@ func (s *PurchaseService) SOAction(ctx context.Context, actorID int64, actorRole
 			var override *int64
 			if cr.CreditLimit.IsPositive() && cr.Used.Add(est).GreaterThan(cr.CreditLimit) {
 				if !r.OverrideCredit {
-					return biz("超出信用额度：额度 %s，已占用 %s（未收 %s − 预收 %s + 在途订单 %s），本单预估 %s",
-						cr.CreditLimit.StringFixed(2), cr.Used.StringFixed(2), cr.AROpen.StringFixed(2), cr.Prepaid.StringFixed(2), cr.OpenOrders.StringFixed(2), est.StringFixed(2))
+					return &BizError{Code: "CREDIT_LIMIT", Msg: fmt.Sprintf("超出信用额度：额度 %s，已占用 %s（未收 %s − 预收 %s + 在途订单 %s），本单预估 %s",
+						cr.CreditLimit.StringFixed(2), cr.Used.StringFixed(2), cr.AROpen.StringFixed(2), cr.Prepaid.StringFixed(2), cr.OpenOrders.StringFixed(2), est.StringFixed(2))}
 				}
 				if !isAdmin {
 					return biz("超出信用额度只能由超级管理员强制放行")

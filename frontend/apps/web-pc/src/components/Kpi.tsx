@@ -6,9 +6,9 @@ export function Kpi({ icon, color, label, value, unit, foot }: { icon: React.Rea
       <Space align="start" size={12}>
         <div className="kpi-icon" style={{ background: `${color}1a`, color }}>{icon}</div>
         <div>
-          <div style={{ color: '#64748b', fontSize: 12 }}>{label}</div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 600, color: '#0f172a' }}>{value}<span style={{ fontSize: 12, color: '#64748b', marginLeft: 4 }}>{unit}</span></div>
-          {foot && <div style={{ fontSize: 12, color: '#94a3b8' }}>{foot}</div>}
+          <div style={{ color: '#64748b', fontSize: 13 }}>{label}</div>
+          <div className="mono" style={{ fontSize: 22, fontWeight: 600, color: '#0f172a' }}>{value}<span style={{ fontSize: 13, color: '#64748b', marginLeft: 4 }}>{unit}</span></div>
+          {foot && <div style={{ fontSize: 13, color: '#94a3b8' }}>{foot}</div>}
         </div>
       </Space>
     </Card>
