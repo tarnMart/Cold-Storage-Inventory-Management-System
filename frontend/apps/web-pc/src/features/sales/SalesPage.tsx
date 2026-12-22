@@ -94,7 +94,7 @@ function SOEditor({ so, onClose }: { so: Partial<SO> & { lines?: SOLine[] }; onC
           <Button size="small" icon={<PlusOutlined />} onClick={() => setLines((ls) => [...ls, { key: lineKey++ }])}>{t('添加商品')}</Button>
           <span>{t('预估合计')} <b className="mono" style={{ fontSize: 16 }}>{money(total.toFixed(2))}</b></span>
         </Space>)} />
-      <Typography.Text type="secondary" style={{ fontSize: 13 }}>{t('按件下单、按出库过磅实重结算；录单不占库存，审批后在「出库过磅」按单配货（FEFO 锁定），可分多车发。可用库存为红色表示当前不够，需分批或等到货。')}</Typography.Text>
+      <Typography.Text type="secondary" style={{ fontSize: 14 }}>{t('按件下单、按出库过磅实重结算；录单不占库存，审批后在「出库过磅」按单配货（FEFO 锁定），可分多车发。可用库存为红色表示当前不够，需分批或等到货。')}</Typography.Text>
     </Modal>
   );
 }
@@ -178,7 +178,7 @@ export function SalesPage() {
             { title: t('客户'), dataIndex: 'customer_name' },
             { title: t('状态'), dataIndex: 'status', render: (v, r) => <Space size={4}><Badge status={SO_STATUS[v]?.badge} text={SO_STATUS[v]?.label} />
               {r.allocated_qty > 0 && <Tag color="blue" bordered={false}>{t('配货中')} {r.allocated_qty}</Tag>}{r.overdue && <Tag color="red" bordered={false}>{t('逾期')}</Tag>}{r.credit_overridden && <Tooltip title={t('超信用额度，超级管理员强制放行')}><Tag color="volcano" bordered={false}>{t('超额放行')}</Tag></Tooltip>}</Space> },
-            { title: t('下单 / 交货'), render: (_, r) => <span className="mono" style={{ fontSize: 13 }}>{r.order_date} → {r.delivery_date ?? '-'}</span> },
+            { title: t('下单 / 交货'), render: (_, r) => <span className="mono" style={{ fontSize: 14 }}>{r.order_date} → {r.delivery_date ?? '-'}</span> },
             { title: t('发货进度'), width: 180, render: (_, r) => <Tooltip title={t('已发 {0} / {1} 件{2}', [r.shipped_qty, r.order_qty, r.allocated_qty ? t('，配货中 {0}', [r.allocated_qty]) : ''])}>
               <Progress size="small" style={{ margin: 0 }} percent={Math.round(((r.shipped_qty + r.allocated_qty) / Math.max(1, r.order_qty)) * 100)}
                 success={{ percent: Math.round((r.shipped_qty / Math.max(1, r.order_qty)) * 100) }} status={r.status === 'CLOSED' ? 'exception' : 'normal'} /></Tooltip> },

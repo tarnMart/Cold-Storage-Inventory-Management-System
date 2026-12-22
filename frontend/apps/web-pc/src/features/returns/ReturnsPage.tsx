@@ -67,7 +67,7 @@ function SalesReturnEditor({ onClose }: { onClose: (no?: string) => void }) {
         </Row>
       </Form>
       <Table size="small" rowKey="batch_id" pagination={false} loading={batches.isFetching} dataSource={batches.data} locale={{ emptyText: orderNo ? t('该出库单没有可退批次') : t('先选择原出库单') }} columns={[
-        { title: t('商品'), render: (_, b) => `${b.sku_code} ${b.sku_name}` }, { title: t('批次 / 到期'), render: (_, b) => <span className="mono" style={{ fontSize: 13 }}>{b.batch_no}<br /><span style={{ color: '#94a3b8' }}>{b.exp_date}</span></span> },
+        { title: t('商品'), render: (_, b) => `${b.sku_code} ${b.sku_name}` }, { title: t('批次 / 到期'), render: (_, b) => <span className="mono" style={{ fontSize: 14 }}>{b.batch_no}<br /><span style={{ color: '#94a3b8' }}>{b.exp_date}</span></span> },
         { title: t('原出库'), align: 'right', render: (_, b) => t('{0} 件 · {1} kg', [b.shipped_qty, Number(b.shipped_kg).toFixed(1)]) }, { title: t('原售价'), dataIndex: 'unit_price', align: 'right', render: (v) => `¥${Number(v)}/kg` },
         { title: t('已退'), dataIndex: 'returned_qty', align: 'right', render: (v) => (v ? t('{0} 件', [v]) : '—') },
         { title: t('本次退货件数'), width: 140, render: (_, b) => { const left = b.shipped_qty - b.returned_qty;
@@ -110,8 +110,8 @@ function PurchaseReturnEditor({ onClose }: { onClose: (no?: string) => void }) {
         </Row>
       </Form>
       <Table size="small" rowKey="balance_id" pagination={false} scroll={{ y: 320 }} loading={pallets.isFetching} dataSource={pallets.data} locale={{ emptyText: supplierId ? t('该供应商没有可退的在库托盘') : t('先选择供应商') }} columns={[
-        { title: t('商品'), render: (_, p) => `${p.sku_code} ${p.sku_name}` }, { title: t('托盘 / 库位'), render: (_, p) => <span className="mono" style={{ fontSize: 13 }}>{p.lpn_code}<br /><span style={{ color: '#94a3b8' }}>{p.loc_code}</span></span> },
-        { title: t('采购单 / 到货'), render: (_, p) => <span className="mono" style={{ fontSize: 13 }}>{p.po_no}<br /><span style={{ color: '#94a3b8' }}>{p.inbound_date}</span></span> },
+        { title: t('商品'), render: (_, p) => `${p.sku_code} ${p.sku_name}` }, { title: t('托盘 / 库位'), render: (_, p) => <span className="mono" style={{ fontSize: 14 }}>{p.lpn_code}<br /><span style={{ color: '#94a3b8' }}>{p.loc_code}</span></span> },
+        { title: t('采购单 / 到货'), render: (_, p) => <span className="mono" style={{ fontSize: 14 }}>{p.po_no}<br /><span style={{ color: '#94a3b8' }}>{p.inbound_date}</span></span> },
         { title: t('可用'), align: 'right', render: (_, p) => t('{0} 件 · {1} kg', [p.available_qty, Number(p.available_kg).toFixed(1)]) }, { title: t('采购价'), dataIndex: 'unit_purchase_cost', align: 'right', render: (v) => `¥${Number(v)}/kg` },
         { title: t('退货件数'), width: 130, render: (_, p) => <InputNumber min={0} max={p.available_qty} precision={0} style={{ width: '100%' }} value={qty[p.balance_id]} onChange={(v) => setQty((q) => ({ ...q, [p.balance_id]: v ?? undefined }))} /> },
       ]} footer={() => <span>{t('预估')}{T.PURCHASE.money} <b className="mono">{money(est.toFixed(2))}</b>{t('（审批时锁定库存，出库时按实重 × 采购价结算）')}</span>} />
@@ -144,7 +144,7 @@ function WeighModal({ ret, lines, onClose }: { ret: Ret; lines: RetLine[]; onClo
         ? t('整单一次过磅。退回货物用新托盘号入待检库位（原批次、不可配货），库管质检后放行或报损；按实重 × 原售价冲减客户应收。')
         : t('整单一次过磅出库（尾箱干耗规则同销售出库）；按实重 × 采购价冲减供应商应付。')} />
       <Table<RetLine> size="small" rowKey="id" pagination={false} dataSource={lines} columns={[
-        { title: '#', dataIndex: 'line_no', width: 36 }, { title: t('商品 / 批次'), render: (_, l) => <span>{l.sku_name}<br /><span className="mono" style={{ fontSize: 13, color: '#94a3b8' }}>{l.batch_no}</span></span> },
+        { title: '#', dataIndex: 'line_no', width: 36 }, { title: t('商品 / 批次'), render: (_, l) => <span>{l.sku_name}<br /><span className="mono" style={{ fontSize: 14, color: '#94a3b8' }}>{l.batch_no}</span></span> },
         ...(sales ? [] : [{ title: t('托盘'), dataIndex: 'lpn_code', render: (v: string) => <span className="mono">{v}</span> }]),
         { title: t('件数'), dataIndex: 'qty', align: 'right', render: (v) => t('{0} 件', [v]) },
         { title: sales ? t('参考重（原出库均重）') : t('锁定重'), align: 'right', render: (_, l) => <span className="mono" style={{ color: '#64748b' }}>{sales ? (l.est_kg ? Number(l.est_kg).toFixed(1) : '-') : Number(l.locked_weight_kg).toFixed(1)} kg</span> },
@@ -230,13 +230,13 @@ export function ReturnsPage() {
           locale={{ emptyText: <Empty description={t('没有{0}{1}', [tab === 'OPEN' ? t('进行中的') : '', tx.name])} /> }} columns={[
             { title: t('退货单号'), dataIndex: 'return_no', render: (v) => <span className="mono">{v}</span> },
             { title: tx.who, dataIndex: 'partner_name' }, { title: t('商品'), dataIndex: 'sku_names', ellipsis: true },
-            { title: dir === 'SALES' ? t('原出库单') : t('采购单'), dataIndex: 'ref_order_no', render: (v) => <span className="mono" style={{ fontSize: 13 }}>{v ?? '-'}</span> },
+            { title: dir === 'SALES' ? t('原出库单') : t('采购单'), dataIndex: 'ref_order_no', render: (v) => <span className="mono" style={{ fontSize: 14 }}>{v ?? '-'}</span> },
             { title: t('原因'), dataIndex: 'reason', render: (v) => <Tag bordered={false}>{t(v)}</Tag> },
             { title: t('状态'), dataIndex: 'status', render: (v, r) => <Space size={4}><Badge status={STATUS[v]?.badge} text={dir === 'PURCHASE' && v === 'COMPLETED' ? t('已出库') : STATUS[v]?.label} />
               {r.qc_pending > 0 && <Tag color="orange" bordered={false}>{t('待检')} {r.qc_pending}</Tag>}{r.qc_fail > 0 && <Tag color="red" bordered={false}>{t('报损')} {r.qc_fail}</Tag>}</Space> },
             { title: t('件数'), dataIndex: 'qty', align: 'right' }, { title: t('实重 kg'), dataIndex: 'weight_kg', align: 'right', render: (v) => (Number(v) ? Number(v).toFixed(1) : '—') },
             { title: tx.money, dataIndex: 'amount', align: 'right', render: (v) => <b className="mono">{money(v)}</b> },
-            { title: t('建单'), render: (_, r) => <span style={{ fontSize: 13 }}>{r.created_by}<br /><span style={{ color: '#94a3b8' }}>{dayjs(r.created_at).format('MM-DD HH:mm')}</span></span> },
+            { title: t('建单'), render: (_, r) => <span style={{ fontSize: 14 }}>{r.created_by}<br /><span style={{ color: '#94a3b8' }}>{dayjs(r.created_at).format('MM-DD HH:mm')}</span></span> },
           ]} />
       </Card>
       <Drawer width={900} open={!!ret} onClose={() => setSel(null)} mask={false} title={ret && <Space>{tx.name} <span className="mono">{ret.return_no}</span><Badge status={STATUS[ret.status]?.badge} text={STATUS[ret.status]?.label} /></Space>}
@@ -260,12 +260,12 @@ export function ReturnsPage() {
           {ret.status === 'RECEIVED' && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={t('还有 {0} 个托盘待质检：待检托盘不参与配货，质检放行后才能再次销售。{1}', [ret.qc_pending, canQC ? '' : t('（需库管「退货质检」权限）')])} />}
           <Table<RetLine> size="small" rowKey="id" pagination={false} loading={lines.isLoading} dataSource={lines.data} columns={[
             { title: '#', dataIndex: 'line_no', width: 36 },
-            { title: t('商品 / 批次'), render: (_, l) => <span>{l.sku_name}<br /><span className="mono" style={{ fontSize: 13, color: '#94a3b8' }}>{l.batch_no} {t('· 到期')} {l.exp_date}</span></span> },
+            { title: t('商品 / 批次'), render: (_, l) => <span>{l.sku_name}<br /><span className="mono" style={{ fontSize: 14, color: '#94a3b8' }}>{l.batch_no} {t('· 到期')} {l.exp_date}</span></span> },
             { title: t('件数'), dataIndex: 'qty', align: 'right', width: 60 }, { title: dir === 'SALES' ? t('原售价') : t('采购价'), dataIndex: 'unit_price', align: 'right', width: 100, render: (v) => <span style={{ whiteSpace: 'nowrap' }}>¥{Number(v)}/kg</span> },
             { title: t('实重 kg'), align: 'right', width: 110, render: (_, l) => (l.weight_kg ? <span className="mono">{Number(l.weight_kg).toFixed(3)}</span>
               : <span style={{ color: '#94a3b8' }}>{l.locked_weight_kg ? t('锁定 {0}', [Number(l.locked_weight_kg).toFixed(1)]) : l.est_kg ? t('约 {0}', [Number(l.est_kg).toFixed(1)]) : '—'}</span>) },
             { title: t('金额'), dataIndex: 'amount', align: 'right', width: 110, render: (v) => <span className="mono" style={{ whiteSpace: 'nowrap' }}>{money(v)}</span> },
-            { title: t('托盘 / 库位'), width: 230, render: (_, l) => (l.lpn_code ? <span className="mono" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{l.lpn_code}<br /><span style={{ color: '#94a3b8' }}>{l.loc_code ?? ''}</span></span> : '—') },
+            { title: t('托盘 / 库位'), width: 230, render: (_, l) => (l.lpn_code ? <span className="mono" style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{l.lpn_code}<br /><span style={{ color: '#94a3b8' }}>{l.loc_code ?? ''}</span></span> : '—') },
             ...(dir === 'SALES' ? [{ title: t('质检'), width: 170, render: (_: unknown, l: RetLine) => l.qc_result
               ? <Tooltip title={`${l.qc_by ?? ''}${l.qc_remark ? t('：') + l.qc_remark : ''}`}><Tag color={l.qc_result === 'PASS' ? 'green' : 'red'}>{l.qc_result === 'PASS' ? t('已放行') : t('已报损')}</Tag></Tooltip>
               : ret.status === 'RECEIVED' ? (canQC ? <Space size={4}>
@@ -273,7 +273,7 @@ export function ReturnsPage() {
                   <Button size="small" danger icon={<CloseCircleOutlined />} onClick={() => askFail(l)}>{t('报损')}</Button></Space> : <Tag color="orange">{t('待检')}</Tag>)
               : <span style={{ color: '#cbd5e1' }}>—</span> }] : []),
           ]} />
-          {dir === 'SALES' && ret.status !== 'DRAFT' && ret.status !== 'APPROVED' && ret.status !== 'CANCELLED' && <Typography.Paragraph type="secondary" style={{ marginTop: 10, fontSize: 13 }}>
+          {dir === 'SALES' && ret.status !== 'DRAFT' && ret.status !== 'APPROVED' && ret.status !== 'CANCELLED' && <Typography.Paragraph type="secondary" style={{ marginTop: 10, fontSize: 14 }}>
             {t('已按实重 × 原售价生成「退货冲抵」，在往来账款中按到期日先后冲减该客户应收；冲不完的部分作为客户余额，冲抵后续单据。')}</Typography.Paragraph>}
         </>}
       </Drawer>

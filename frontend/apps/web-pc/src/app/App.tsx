@@ -118,11 +118,11 @@ function Shell() {
       extra={<Button type="primary" onClick={() => nav('/')}>{t('返回首页')}</Button>} />);
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Layout.Sider width={lang === 'en' ? 244 : 200} collapsible collapsed={collapsed} onCollapse={setCollapsed} style={{ position: 'sticky', top: 0, height: '100vh' }}>
+      <Layout.Sider width={lang === 'en' ? 276 : 224} collapsible collapsed={collapsed} onCollapse={setCollapsed} className="app-sider" style={{ position: 'sticky', top: 0, height: '100vh' }}>
         <div className="brand">
           <span className="brand-logo">❄</span>{!collapsed && <div><div className="brand-name">{t('冷链智控')}</div><div className="brand-sub">COLD-CHAIN WMS</div></div>}
         </div>
-        <Menu theme="dark" mode="inline" selectedKeys={[loc.pathname]} items={filterMenu(MENU) as MenuProps['items']} onClick={(e) => nav(e.key)} />
+        <div className="sider-menu"><Menu theme="dark" mode="inline" selectedKeys={[loc.pathname]} items={filterMenu(MENU) as MenuProps['items']} onClick={(e) => nav(e.key)} /></div>
       </Layout.Sider>
       <Layout>
         <Layout.Header className={`app-header${dark ? ' dark' : ''}`}>
@@ -134,7 +134,7 @@ function Shell() {
             <Dropdown menu={{ items: [{ key: 'pw', icon: <KeyOutlined />, label: t('修改密码'), onClick: () => setPwOpen(true) }, { key: 'logout', icon: <LogoutOutlined />, label: t('退出登录'), onClick: () => { auth.clear(); qc.clear(); nav('/login'); } }] }}>
               <Space style={{ cursor: 'pointer' }}>
                 <Avatar size="small" icon={<UserOutlined />} style={{ background: '#1062d6' }} />
-                <span>{user?.name}</span><span style={{ color: '#94a3b8', fontSize: 13 }}>{t(user?.roleName ?? user?.role ?? '')}</span>
+                <span>{user?.name}</span><span style={{ color: '#94a3b8', fontSize: 14 }}>{t(user?.roleName ?? user?.role ?? '')}</span>
               </Space>
             </Dropdown>
           </Space>

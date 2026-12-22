@@ -17,6 +17,9 @@ interface Impact { opened_at: string; open_minutes: number; start_temp_c: string
 interface Energy { day: string; room_id: number; room_name: string; temp_zone: string; ton: string; kwh: string; amount: string; kwh_per_ton: string | null; metered: boolean }
 interface Tariff { hour_start: number; hour_end: number; band: string; price: string }
 
+// 电价条宽 300px：时段够宽才写字（按文字实际宽度估算），否则只靠悬浮提示
+const TARIFF_W = 300;
+const fitsLabel = (hours: number, label: string) => (hours * TARIFF_W) / 24 >= [...label].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 15 : 8.5), 8);
 const BAND: Record<string, { label: string; color: string }> = { PEAK: { label: t('峰'), color: '#ef4444' }, FLAT: { label: t('平'), color: '#f59e0b' }, VALLEY: { label: t('谷'), color: '#10b981' } };
 const ROOM_PALETTE = ['#1062d6', '#06b6d4', '#8b5cf6', '#f59e0b', '#10b981', '#ef4444'];
 const fmtDur = (m: number) => (m >= 60 ? t('{0} 小时 {1} 分', [Math.floor(m / 60), m % 60]) : t('{0} 分钟', [m]));
@@ -27,7 +30,7 @@ function RoomCard({ r, active, onClick }: { r: IoTRoom; active: boolean; onClick
   return (
     <div className={`iot-room ${active ? 'active' : ''} lv-${lv}`} onClick={onClick}>
       <div className="iot-room-head">
-        <Space size={6}><span className="zone-dot" style={{ background: ZONE_COLOR[r.temp_zone] }} /><b>{r.room_name}</b>
+        <Space size={6}><span className="zone-dot" style={{ background: ZONE_COLOR[r.temp_zone] }} /><b style={{ whiteSpace: 'nowrap' }}>{r.room_name}</b>
           <Tag bordered={false} color={ZONE_COLOR[r.temp_zone]} style={{ marginInlineEnd: 0 }}>{t(TEMP_ZONES[r.temp_zone as keyof typeof TEMP_ZONES])}</Tag></Space>
         <Tooltip title={r.last_seen_at ? t('最新读数 {0}', [dayjs(r.last_seen_at).format('MM-DD HH:mm:ss')]) : t('未接入探头')}>
           <span className={`iot-online ${online ? 'on' : 'off'}`}>{online ? <WifiOutlined /> : <DisconnectOutlined />}{online ? t('在线') : r.sensor_code ? t('离线') : t('未接入')}</span>
@@ -91,7 +94,7 @@ export function IoTPage() {
     const vals = pts.flatMap((p) => [Number(p.min_c), Number(p.max_c)]);
     return {
       tooltip: { trigger: 'axis', valueFormatter: (v: number) => (v == null ? '-' : `${v}`) },
-      legend: { top: 0, right: 0, data: [t('平均温度'), t('区间最高'), t('湿度')] },
+      legend: { top: 0, right: 48, data: [t('平均温度'), t('区间最高'), t('湿度')] },
       grid: { left: 44, right: 44, top: 30, bottom: 26 },
       xAxis: { type: 'time', axisLabel: { color: '#64748b', formatter: hours > 48 ? '{MM}-{dd}' : '{HH}:{mm}' } },
       yAxis: [
@@ -103,7 +106,7 @@ export function IoTPage() {
           areaStyle: { origin: 'start', color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(16,98,214,.22)' }, { offset: 1, color: 'rgba(16,98,214,0)' }]) }, // 负温度：填充到坐标轴底部而不是 0℃
           itemStyle: { color: '#1062d6' },
           markArea: { silent: true, data: [[{ yAxis: lo, itemStyle: { color: 'rgba(22,163,74,.07)' } }, { yAxis: hi }], ...doors.map(([a, b]) => [{ ...a, itemStyle: { color: 'rgba(245,158,11,.16)' } }, b])] },
-          markLine: { silent: true, symbol: 'none', label: { formatter: '{b} {c}℃', color: '#dc2626', fontSize: 12, position: 'insideEndTop' }, lineStyle: { color: '#dc2626', type: 'dashed' },
+          markLine: { silent: true, symbol: 'none', label: { formatter: '{b} {c}℃', color: '#dc2626', fontSize: 14, position: 'insideEndTop' }, lineStyle: { color: '#dc2626', type: 'dashed' },
             data: [{ name: t('超温阈值'), yAxis: hi + tol }, { name: t('低温阈值'), yAxis: lo - tol }] } },
         { name: t('区间最高'), type: 'line', showSymbol: false, data: pts.map((p) => [p.t, Number(p.max_c)]), lineStyle: { width: 1, color: '#f97316', opacity: .6 }, itemStyle: { color: '#f97316' } },
         { name: t('湿度'), type: 'line', yAxisIndex: 1, showSymbol: false, data: pts.map((p) => [p.t, p.humidity == null ? null : Number(p.humidity)]), lineStyle: { width: 1, color: '#94a3b8', type: 'dotted' }, itemStyle: { color: '#94a3b8' } },
@@ -157,8 +160,8 @@ export function IoTPage() {
       <PageHead title={t('温控与能耗')} sub={t('冷间温湿度、门磁与智能电表实时监测；超出设定区间 + 容差且持续达到设定时长才告警，过滤开门瞬时温升')}
         extra={<Space>{tariff.data?.length ? <span className="tariff">{tariff.data.map((tx) => (
           <Tooltip key={tx.hour_start} title={`${tx.hour_start}:00 - ${tx.hour_end}:00 · ¥${Number(tx.price).toFixed(2)}/kWh`}>
-            <span style={{ flex: tx.hour_end - tx.hour_start, background: BAND[tx.band].color }}>{tx.hour_end - tx.hour_start >= 2 ? BAND[tx.band].label : ''}</span>
-          </Tooltip>))}</span> : null}<span style={{ fontSize: 13, color: '#64748b' }}>{t('峰谷分时电价')}</span></Space>} />
+            <span style={{ flex: tx.hour_end - tx.hour_start, background: BAND[tx.band].color }}>{fitsLabel(tx.hour_end - tx.hour_start, BAND[tx.band].label) ? BAND[tx.band].label : ''}</span>
+          </Tooltip>))}</span> : null}<span style={{ fontSize: 14, color: '#64748b', whiteSpace: 'nowrap' }}>{t('峰谷分时电价')}</span></Space>} />
       {openAlarms.length > 0 && (
         <Alert type="error" showIcon icon={<AlertOutlined />} className="iot-banner"
           message={t('{0} 条告警进行中', [openAlarms.length])}
@@ -167,7 +170,7 @@ export function IoTPage() {
       <div className="iot-rooms">
         {(rooms.data ?? []).map((r) => <RoomCard key={r.id} r={r} active={r.id === rid} onClick={() => setRoomId(r.id)} />)}
       </div>
-      <Card size="small" title={<Space>{room?.room_name ?? t('冷间')} {t('温湿度曲线')}<span style={{ fontWeight: 400, fontSize: 13, color: '#94a3b8' }}>{t('绿色带 = 设定区间，橙色块 = 开门')}</span></Space>}
+      <Card size="small" title={<Space>{room?.room_name ?? t('冷间')} {t('温湿度曲线')}<span style={{ fontWeight: 400, fontSize: 14, color: '#94a3b8' }}>{t('绿色带 = 设定区间，橙色块 = 开门')}</span></Space>}
         extra={<Segmented size="small" value={hours} onChange={(v) => setHours(v as number)} options={[{ label: t('24 小时'), value: 24 }, { label: t('7 天'), value: 168 }, { label: t('30 天'), value: 720 }]} />}>
         {series.data?.length ? <EChart option={tempChart} height={300} /> : <Empty description={t('暂无读数')} style={{ padding: 40 }} />}
       </Card>
@@ -179,7 +182,7 @@ export function IoTPage() {
               locale={{ emptyText: <Space direction="vertical" style={{ padding: 16 }}><CheckCircleOutlined style={{ fontSize: 28, color: '#16a34a' }} />{t('所有冷间运行正常')}</Space> }}
               columns={[
                 { title: t('类型'), dataIndex: 'alarm_type', width: 86, render: (v) => <Tag color={ALARM[v]?.color}>{ALARM[v]?.label ?? v}</Tag> },
-                { title: t('冷间 / 设备'), render: (_, a) => <div>{a.room_name}<div className="mono" style={{ fontSize: 12, color: '#94a3b8' }}>{a.device_code}</div></div> },
+                { title: t('冷间 / 设备'), render: (_, a) => <div>{a.room_name}<div className="mono" style={{ fontSize: 14, color: '#94a3b8' }}>{a.device_code}</div></div> },
                 { title: t('开始'), dataIndex: 'started_at', render: (v) => dayjs(v).format('MM-DD HH:mm') },
                 { title: t('持续'), dataIndex: 'duration_min', render: (v, a) => <Space size={4}>{fmtDur(v)}{!a.ended_at && <Badge status="processing" color="red" text={t('进行中')} />}</Space> },
                 { title: t('峰值'), dataIndex: 'peak_value', render: (v, a) => (a.alarm_type.endsWith('TEMP') ? <b className="mono" style={{ color: '#dc2626' }}>{v}℃</b> : <span className="mono">{v} {t('分')}</span>) },
@@ -197,7 +200,7 @@ export function IoTPage() {
                 <Col span={6} key={l as string}><div className="mini-kpi"><label>{l}</label><b className="mono">{v}<i>{u}</i></b></div></Col>))}
             </Row>
             {imp.length ? <EChart option={impChart} height={200} /> : <Empty description={t('近 7 天无开门记录')} />}
-            <Typography.Text type="secondary" style={{ fontSize: 13 }}>{t('温升 = 开门期间及关门后峰值 − 开门前温度；恢复 = 关门后回到开门前 +0.5℃ 所需时间。最大温升')} {impStats.maxRise.toFixed(1)}{t('℃。')}</Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: 14 }}>{t('温升 = 开门期间及关门后峰值 − 开门前温度；恢复 = 关门后回到开门前 +0.5℃ 所需时间。最大温升')} {impStats.maxRise.toFixed(1)}{t('℃。')}</Typography.Text>
           </Card>
         </Col>
       </Row>
@@ -211,7 +214,7 @@ export function IoTPage() {
               { title: t('电费'), dataIndex: 'amount', align: 'right', render: (v) => <span className="mono">¥{Math.round(v).toLocaleString()}</span> },
               { title: <Tooltip title={t('电量 ÷ 日均在库吨位 ÷ 天数')}>{t('单吨日电耗')}</Tooltip>, align: 'right', render: (_, r) => <b className="mono">{r.tonDays ? (r.kwh / r.tonDays).toFixed(2) : '-'}</b> },
             ]} />
-            <Typography.Text type="secondary" style={{ fontSize: 13, display: 'block', marginTop: 8 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 14, display: 'block', marginTop: 8 }}>
               {t('独立电表冷间取表计电量；共用总表冷间按"容积 × 温区权重"分摊电费后按当日总表单价折回电量。电费已两级分摊到批次，进入批次净利与 3PL 成本。')}
             </Typography.Text>
           </Col>

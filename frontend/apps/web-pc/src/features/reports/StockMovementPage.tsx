@@ -49,9 +49,9 @@ function DetailDrawer({ row, range, onClose }: { row: MRow; range: [Dayjs, Dayjs
       <Table<Detail> size="small" rowKey={(r, i) => `${r.operated_at}-${i}`} loading={d.isLoading} dataSource={d.data} pagination={{ pageSize: 20, showSizeChanger: false }} scroll={{ x: row.batch_id ? 1120 : 1330 }} columns={[
         { title: t('时间'), dataIndex: 'operated_at', width: 130, render: (v) => <span className="mono">{dayjs(v).format('MM-DD HH:mm')}</span> },
         { title: t('类型'), dataIndex: 'tx_type', width: 110, render: (v) => <Tag color={TX_COLOR[v]} bordered={false}>{t(TX_LABEL[v] ?? v)}</Tag> },
-        { title: t('单号'), dataIndex: 'ref_order_no', width: 210, render: (v) => <span className="mono" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{v}</span> },
-        ...(row.batch_id ? [] : [{ title: t('批次'), dataIndex: 'batch_no', width: 210, render: (v: string) => <span className="mono" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{v}</span> }]),
-        { title: t('托盘 / 库位'), width: 240, render: (_, r) => <span className="mono" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{r.lpn_code}<br /><span style={{ color: '#94a3b8' }}>{r.loc_code ?? ''}</span></span> },
+        { title: t('单号'), dataIndex: 'ref_order_no', width: 210, render: (v) => <span className="mono" style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{v}</span> },
+        ...(row.batch_id ? [] : [{ title: t('批次'), dataIndex: 'batch_no', width: 210, render: (v: string) => <span className="mono" style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{v}</span> }]),
+        { title: t('托盘 / 库位'), width: 240, render: (_, r) => <span className="mono" style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{r.lpn_code}<br /><span style={{ color: '#94a3b8' }}>{r.loc_code ?? ''}</span></span> },
         { title: t('件数'), dataIndex: 'change_qty', align: 'right', width: 80, render: (v) => show(v, 'qty', true) },
         { title: t('重量 kg'), dataIndex: 'change_weight_kg', align: 'right', width: 110, render: (v) => show(Number(v), 'kg', true) },
         { title: t('成本'), dataIndex: 'cost', align: 'right', width: 110, render: (v) => (v == null ? <span style={{ color: '#cbd5e1' }}>—</span> : show(Number(v), 'cost', true)) },
@@ -87,11 +87,11 @@ export function StockMovementPage() {
 
   const keyCols: ColumnsType<MRow> = [
     { title: t('货主'), dataIndex: 'owner_name', fixed: 'left', width: 150, ellipsis: true, render: (v, r) => <Space size={4}>{v}{!r.self_operated && <Tag bordered={false}>{t('代管')}</Tag>}</Space> },
-    ...(group !== 'owner' ? [{ title: t('商品'), key: 'sku', fixed: 'left' as const, width: 200, ellipsis: true, render: (_: unknown, r: MRow) => <span>{r.sku_name}<span className="mono" style={{ color: '#94a3b8', marginLeft: 6, fontSize: 13 }}>{r.sku_code}</span></span> }] : []),
-    ...(group === 'batch' ? [{ title: t('批次 / 到期'), key: 'batch', fixed: 'left' as const, width: 200, render: (_: unknown, r: MRow) => <span className="mono" style={{ fontSize: 13 }}>{r.batch_no}<br /><span style={{ color: '#94a3b8' }}>{r.exp_date}</span></span> }] : []),
+    ...(group !== 'owner' ? [{ title: t('商品'), key: 'sku', fixed: 'left' as const, width: 200, ellipsis: true, render: (_: unknown, r: MRow) => <span>{r.sku_name}<span className="mono" style={{ color: '#94a3b8', marginLeft: 6, fontSize: 14 }}>{r.sku_code}</span></span> }] : []),
+    ...(group === 'batch' ? [{ title: t('批次 / 到期'), key: 'batch', fixed: 'left' as const, width: 200, render: (_: unknown, r: MRow) => <span className="mono" style={{ fontSize: 14 }}>{r.batch_no}<br /><span style={{ color: '#94a3b8' }}>{r.exp_date}</span></span> }] : []),
   ];
   const numCol = (key: string, title: string, get: (r: MRow) => Qty | undefined, signed: boolean, strong = false) => ({
-    title, key, align: 'right' as const, width: 120,
+    title, key, align: 'right' as const, width: 136,
     sorter: (a: MRow, b: MRow) => (val(get(a), m) ?? 0) - (val(get(b), m) ?? 0),
     render: (_: unknown, r: MRow) => (strong ? <b>{show(val(get(r), m), m, signed)}</b> : show(val(get(r), m), m, signed)),
   });

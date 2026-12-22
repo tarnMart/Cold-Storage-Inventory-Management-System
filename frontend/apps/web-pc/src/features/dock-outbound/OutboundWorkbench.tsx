@@ -147,7 +147,7 @@ export function OutboundWorkbench() {
   return (
     <div className="page">
       <PageHead title={t('月台出库 · FEFO 配货与过磅复核')} sub={t('开单按件 FEFO 锁库 → 扫托盘码复核 → 过磅取实重 → 硬扣库存（尾箱干耗自动平账）')}
-        extra={<Space size={12} style={{ fontSize: 13, color: '#64748b' }}><span><BarcodeOutlined /> {t('扫码枪随时可扫')}</span><span><span className="kbd">F2</span> {t('锁磅')}</span></Space>} />
+        extra={<Space size={12} style={{ fontSize: 14, color: '#64748b' }}><span><BarcodeOutlined /> {t('扫码枪随时可扫')}</span><span><span className="kbd">F2</span> {t('锁磅')}</span></Space>} />
       <Card size="small" className="no-print"><Steps size="small" current={step} items={[{ title: t('开单配货'), description: t('FEFO 软锁') }, { title: t('扫码过磅'), description: t('{0}/{1} 已复核', [scannedN, picks.length]) }, { title: t('出库完成'), description: t('打印送货单') }]} /></Card>
 
       {!order && (
@@ -171,7 +171,7 @@ export function OutboundWorkbench() {
               <Col span={4}><Form.Item name="vehicle_plate" label={t('提货车牌')}><Input placeholder={t('粤B·12345')} /></Form.Item></Col>
             </Row>
             <Button type="primary" icon={<ThunderboltOutlined />} loading={allocate.isPending} onClick={() => allocate.mutate()}>{t('FEFO 自动配货并锁库')}</Button>
-            <Typography.Text type="secondary" style={{ marginLeft: 12, fontSize: 13 }}>{t('按 到期日 → 入库日 → 拆零位 → 离月台距离 自动选批次')}</Typography.Text>
+            <Typography.Text type="secondary" style={{ marginLeft: 12, fontSize: 14 }}>{t('按 到期日 → 入库日 → 拆零位 → 离月台距离 自动选批次')}</Typography.Text>
           </Form>
         </Card>
       )}
@@ -189,7 +189,7 @@ export function OutboundWorkbench() {
                     return D(c?.net_kg || 0).greaterThan(0) ? <Tag color="green" icon={<CheckCircleFilled />}>{t('已过磅')}</Tag> : c?.scanned ? <Tag color="blue">{t('待过磅')}</Tag> : <Tag>{t('待扫码')}</Tag>; } },
                   { title: t('库位'), dataIndex: 'loc_code', render: (v) => <span className="mono">{v}</span> },
                   { title: t('托盘 LPN'), dataIndex: 'lpn_code', render: (v) => <b className="mono">{v}</b> },
-                  { title: t('批次 / 到期'), render: (_, p) => <div><div className="mono" style={{ fontSize: 13 }}>{p.batch_no}</div><div style={{ fontSize: 13, color: dayjs(p.exp_date).diff(dayjs(), 'day') < 30 ? '#dc2626' : '#64748b' }}>{t('到期')} {p.exp_date}</div></div> },
+                  { title: t('批次 / 到期'), render: (_, p) => <div><div className="mono" style={{ fontSize: 14 }}>{p.batch_no}</div><div style={{ fontSize: 14, color: dayjs(p.exp_date).diff(dayjs(), 'day') < 30 ? '#dc2626' : '#64748b' }}>{t('到期')} {p.exp_date}</div></div> },
                   { title: t('预占件'), dataIndex: 'qty', align: 'right' },
                   { title: t('账面估重'), dataIndex: 'est_weight_kg', align: 'right', render: (v) => <span className="mono">{D(v).toFixed(1)}</span> },
                   { title: t('实发件'), width: 90, render: (_, p) => <InputNumber size="small" min={1} max={p.qty} precision={0} value={checks[p.allocation_id]?.qty} onChange={(v) => upd(p.allocation_id, { qty: Number(v) })} style={{ width: 70 }} /> },
@@ -199,7 +199,7 @@ export function OutboundWorkbench() {
                     return <Space direction="vertical" size={0}>
                       <InputNumber size="small" stringMode value={c?.net_kg || undefined} status={warn ? 'warning' : undefined} style={{ width: 120, color: c?.weight_source === 'MANUAL_INPUT' ? '#dc2626' : '#15803d', fontWeight: 600 }}
                         onChange={(v) => upd(p.allocation_id, { net_kg: String(v ?? ''), weight_source: 'MANUAL_INPUT' })} />
-                      {warn && sku && <span style={{ fontSize: 12, color: '#d97706' }}>{t('均重偏差')} {deviationPct(c.net_kg, c.qty, sku.std_unit_weight_kg)}%</span>}
+                      {warn && sku && <span style={{ fontSize: 14, color: '#d97706' }}>{t('均重偏差')} {deviationPct(c.net_kg, c.qty, sku.std_unit_weight_kg)}%</span>}
                     </Space>;
                   } },
                   { title: t('改重原因'), render: (_, p) => { const c = checks[p.allocation_id];
@@ -214,13 +214,13 @@ export function OutboundWorkbench() {
               <ScalePanel hint={<Button size="small" type="link" style={{ padding: 0 }} onClick={lockScale}>{t('锁磅到当前托 (F2)')}</Button>} />
               <Card size="small" title={t('复核进度')}>
                 <Space direction="vertical" style={{ width: '100%' }} size={4}>
-                  <span style={{ fontSize: 13 }}>{t('扫码复核')} {scannedN}/{picks.length}</span><Progress percent={picks.length ? Math.round((scannedN / picks.length) * 100) : 0} size="small" />
-                  <span style={{ fontSize: 13 }}>{t('过磅')} {weighedN}/{picks.length}</span><Progress percent={picks.length ? Math.round((weighedN / picks.length) * 100) : 0} size="small" strokeColor="#16a34a" />
+                  <span style={{ fontSize: 14 }}>{t('扫码复核')} {scannedN}/{picks.length}</span><Progress percent={picks.length ? Math.round((scannedN / picks.length) * 100) : 0} size="small" />
+                  <span style={{ fontSize: 14 }}>{t('过磅')} {weighedN}/{picks.length}</span><Progress percent={picks.length ? Math.round((weighedN / picks.length) * 100) : 0} size="small" strokeColor="#16a34a" />
                 </Space>
                 <Divider style={{ margin: '12px 0' }} />
                 <Row gutter={8}>
-                  <Col span={12}><div style={{ color: '#64748b', fontSize: 13 }}>{t('实发件数')}</div><div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{totalQty}</div></Col>
-                  <Col span={12}><div style={{ color: '#64748b', fontSize: 13 }}>{t('实重合计')}</div><div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{kgToTon(totalNet)}<span style={{ fontSize: 13 }}> {t('吨')}</span></div></Col>
+                  <Col span={12}><div style={{ color: '#64748b', fontSize: 14 }}>{t('实发件数')}</div><div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{totalQty}</div></Col>
+                  <Col span={12}><div style={{ color: '#64748b', fontSize: 14 }}>{t('实重合计')}</div><div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{kgToTon(totalNet)}<span style={{ fontSize: 14 }}> {t('吨')}</span></div></Col>
                 </Row>
                 {meta.price && <Alert style={{ marginTop: 10 }} type="info" message={<span>{t('预计应收')} <b className="mono">¥ {amount(totalNet, meta.price)}</b>{t('（')}{meta.price} {t('元/kg × 实重）')}</span>} />}
                 <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>

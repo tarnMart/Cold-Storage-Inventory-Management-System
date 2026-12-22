@@ -24,7 +24,7 @@ interface Overview {
 const ton = (kg: string | number) => D(kg).div(1000).toNumber();
 const C = { cyan: '#22d3ee', blue: '#3b82f6', violet: '#a78bfa', green: '#34d399', amber: '#fbbf24', red: '#f87171', text: '#94a3b8', line: 'rgba(148,163,184,.12)' };
 const ZONE_C: Record<string, string> = { DEEP_FREEZE: '#a78bfa', FROZEN: '#3b82f6', CHILLED: '#22d3ee', STAGING: '#64748b' };
-const axis = { axisLine: { lineStyle: { color: C.line } }, axisLabel: { color: C.text, fontSize: 12 }, splitLine: { lineStyle: { color: C.line } }, axisTick: { show: false } };
+const axis = { axisLine: { lineStyle: { color: C.line } }, axisLabel: { color: C.text, fontSize: 14 }, splitLine: { lineStyle: { color: C.line } }, axisTick: { show: false } };
 const tooltip = { trigger: 'axis', backgroundColor: 'rgba(8,20,40,.92)', borderColor: 'rgba(34,211,238,.35)', textStyle: { color: '#e2e8f0' } };
 const grad = (a: string, b: string, h = false) => new echarts.graphic.LinearGradient(0, 0, h ? 1 : 0, h ? 0 : 1, [{ offset: 0, color: a }, { offset: 1, color: b }]);
 
@@ -87,7 +87,7 @@ export function Dashboard() {
   const zoneOpt = useMemo<EOption>(() => !data ? {} : ({
     tooltip: { ...tooltip, trigger: 'item', formatter: t('{b}<br/>{c} 吨 ({d}%)') },
     series: [{ type: 'pie', radius: ['58%', '80%'], center: ['50%', '50%'], padAngle: 3, itemStyle: { borderRadius: 6 },
-      label: { color: '#cbd5e1', formatter: '{b}\n{d}%', fontSize: 12 }, labelLine: { lineStyle: { color: C.line } },
+      label: { color: '#cbd5e1', formatter: '{b}\n{d}%', fontSize: 14 }, labelLine: { lineStyle: { color: C.line } },
       data: data.by_zone.map((z) => ({ name: t((TEMP_ZONES[z.temp_zone as keyof typeof TEMP_ZONES] ?? z.temp_zone).split(' ')[0]), value: +ton(z.weight_kg).toFixed(1),
         itemStyle: { color: ZONE_C[z.temp_zone], shadowColor: ZONE_C[z.temp_zone], shadowBlur: 10 } })) }],
   }), [data]);
@@ -100,14 +100,14 @@ export function Dashboard() {
       { type: 'bar', barWidth: 12, z: 1, silent: true, data: data.rooms.map(() => 100), barGap: '-100%', itemStyle: { color: 'rgba(148,163,184,.08)', borderRadius: 6 } },
       { type: 'bar', barWidth: 12, z: 2, data: data.rooms.map((r) => { const v = r.max_pallets ? Math.round((r.pallets / r.max_pallets) * 100) : 0;
           return { value: v, itemStyle: { borderRadius: 6, color: grad(ZONE_C[r.temp_zone] ?? C.blue, v > 90 ? C.red : '#e0f2fe', true), shadowColor: ZONE_C[r.temp_zone], shadowBlur: 8 } }; }),
-        label: { show: true, position: 'right', color: '#e2e8f0', formatter: '{c}%', fontSize: 12 } },
+        label: { show: true, position: 'right', color: '#e2e8f0', formatter: '{c}%', fontSize: 14 } },
     ],
   }), [data]);
 
   const ownerOpt = useMemo<EOption>(() => !data ? {} : ({
     tooltip: { ...tooltip, trigger: 'item', formatter: t('{b}<br/>{c} 吨') },
     series: [{ type: 'pie', roseType: 'radius', radius: ['22%', '78%'], center: ['50%', '52%'], itemStyle: { borderRadius: 6 },
-      label: { color: '#cbd5e1', fontSize: 12, formatter: '{b}' }, labelLine: { lineStyle: { color: C.line } },
+      label: { color: '#cbd5e1', fontSize: 14, formatter: '{b}' }, labelLine: { lineStyle: { color: C.line } },
       data: data.by_owner.map((o, i) => ({ name: o.owner_name.replace(/（.*）/, ''), value: +ton(o.weight_kg).toFixed(1), itemStyle: { color: [C.blue, C.cyan, C.violet, C.green, C.amber][i % 5] } })) }],
   }), [data]);
 

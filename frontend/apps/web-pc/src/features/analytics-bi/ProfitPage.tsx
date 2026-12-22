@@ -77,11 +77,11 @@ export function ProfitPage() {
         <Col xs={24} xl={15}>
           <Card size="small" title={t('批次明细')} extra={<Segmented size="small" value={mode} onChange={(v) => setMode(v as typeof mode)} options={[
             { label: t('全部 {0}', [all.length]), value: 'all' }, { label: t('已清 {0}', [cleared.length]), value: 'cleared' }, { label: t('在库 {0}', [stock.length]), value: 'stock' }, { label: t('预警 {0}', [alerts.length]), value: 'alert' }]} />}>
-            <Table<Row> size="small" rowKey="batch_no" loading={isLoading} dataSource={rows} pagination={{ pageSize: 12, showSizeChanger: false }} scroll={{ x: 1100 }}
+            <Table<Row> size="small" rowKey="batch_no" loading={isLoading} dataSource={rows} pagination={{ pageSize: 12, showSizeChanger: false }} scroll={{ x: 'max-content' }}
               rowClassName={(r) => (r.break_even_alert ? 'row-warn' : '')}
               columns={[
-                { title: t('商品 / 批次'), fixed: 'left', width: 210, render: (_, r) => <div><b>{r.sku_name}</b><div className="mono" style={{ fontSize: 12, color: '#94a3b8' }}>{r.batch_no}</div></div> },
-                { title: t('状态'), width: 76, render: (_, r) => (r.cleared ? <Tag color="green">{t('已清')}</Tag> : <Tag color="blue">{t('在库')} {r.age_days}{t('天')}</Tag>) },
+                { title: t('商品 / 批次'), fixed: 'left', width: 250, render: (_, r) => <div><b>{r.sku_name}</b><div className="mono" style={{ fontSize: 14, color: '#94a3b8', whiteSpace: 'nowrap' }}>{r.batch_no}</div></div> },
+                { title: t('状态'), width: 110, render: (_, r) => (r.cleared ? <Tag color="green">{t('已清')}</Tag> : <Tag color="blue">{t('在库')} {r.age_days}{t('天')}</Tag>) },
                 { title: t('入库 kg'), dataIndex: 'init_weight_kg', align: 'right', render: (v) => <span className="mono">{D(v).toFixed(0)}</span> },
                 { title: t('采购价'), dataIndex: 'unit_cost', align: 'right', render: (v) => `¥${v}` },
                 { title: t('销售收入'), dataIndex: 'revenue', align: 'right', sorter: (a, b) => D(a.revenue).cmp(b.revenue), render: (v) => money(v) },
@@ -103,7 +103,7 @@ export function ProfitPage() {
           </Card>
         </Col>
       </Row>
-      <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+      <Typography.Text type="secondary" style={{ fontSize: 14 }}>
         {t('口径：干耗已体现在"出库实重 < 入库实重"的收入差额中，不重复扣减，单独列示隐性折损 = 干耗重 × 采购价。收入与净发货已扣客户退货；退给供应商的部分不计采购成本；质检报损单列，不计入干耗。干耗异常 = 实际干耗率 > 品类月标准 × 1.5 × 库龄/30。 剩余保本天数 = ⌊((参考价 − 采购价) × 在库重 − 已摊持有成本) ÷ 近 7 日日均持有成本⌋。')}
       </Typography.Text>
     </div>

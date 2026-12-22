@@ -188,7 +188,7 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
     <div className="page">
       <PageHead title={initMode ? t('期初盘点赋码') : t('月台入库 · 测温验收与抄码组盘')}
         sub={initMode ? t('老库上线不停业：按巷道逐托过磅/标重录入，生成 INIT_INVENTORY 期初批次并贴码') : t('到车测温 → 逐托过磅（空格锁磅）→ 指派库位 → 过账并静默打印托盘标')}
-        extra={<Space size={12} style={{ fontSize: 13, color: '#64748b' }}><span><span className="kbd">Space</span> {t('锁磅')}</span><span><span className="kbd">Enter</span> {t('编辑/下一行')}</span><span><span className="kbd">Ctrl</span>+<span className="kbd">Enter</span> {t('过账')}</span></Space>} />
+        extra={<Space size={12} style={{ fontSize: 14, color: '#64748b' }}><span><span className="kbd">Space</span> {t('锁磅')}</span><span><span className="kbd">Enter</span> {t('编辑/下一行')}</span><span><span className="kbd">Ctrl</span>+<span className="kbd">Enter</span> {t('过账')}</span></Space>} />
       <Row gutter={12} align="top">
         <Col xs={24} xl={17}>
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
@@ -271,8 +271,8 @@ export function InboundWorkbench({ initMode = false }: { initMode?: boolean }) {
             <ScalePanel hint={<Button size="small" type="link" onClick={lockFocused} style={{ padding: 0 }}>{t('锁磅到选中行')}</Button>} />
             <Card size="small" title={t('本单汇总')}>
               <Row gutter={[8, 12]}>
-                <Col span={12}><div style={{ color: '#64748b', fontSize: 13 }}>{t('托数 / 件数')}</div><div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{filled.length} / {totalQty}</div></Col>
-                <Col span={12}><div style={{ color: '#64748b', fontSize: 13 }}>{t('净重合计')}</div><div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{kgToTon(totalNet)}<span style={{ fontSize: 13 }}> {t('吨')}</span></div></Col>
+                <Col span={12}><div style={{ color: '#64748b', fontSize: 14 }}>{t('托数 / 件数')}</div><div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{filled.length} / {totalQty}</div></Col>
+                <Col span={12}><div style={{ color: '#64748b', fontSize: 14 }}>{t('净重合计')}</div><div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{kgToTon(totalNet)}<span style={{ fontSize: 14 }}> {t('吨')}</span></div></Col>
               </Row>
               <Divider style={{ margin: '12px 0' }} />
               <Space direction="vertical" size={6} style={{ width: '100%' }}>

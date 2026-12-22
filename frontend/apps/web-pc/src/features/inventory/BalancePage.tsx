@@ -51,7 +51,7 @@ export function BalancePage() {
 
   const cols = useMemo<ColDef<Row>[]>(() => [
     { field: 'owner_name', headerName: t('货主'), width: 130 },
-    { field: 'sku_name', headerName: t('商品'), minWidth: 180, cellRenderer: (p: { data?: Row; value: string }) => p.data ? <span>{p.value} <span style={{ color: '#94a3b8', fontSize: 13 }}>{p.data.sku_code}</span></span> : p.value },
+    { field: 'sku_name', headerName: t('商品'), minWidth: 180, cellRenderer: (p: { data?: Row; value: string }) => p.data ? <span>{p.value} <span style={{ color: '#94a3b8', fontSize: 14 }}>{p.data.sku_code}</span></span> : p.value },
     { field: 'batch_no', headerName: t('批次'), width: 200, cellClass: 'mono' },
     { field: 'loc_code', headerName: t('库位'), width: 140, cellClass: 'mono' },
     { field: 'lpn_code', headerName: 'LPN', width: 140, cellClass: 'mono' },

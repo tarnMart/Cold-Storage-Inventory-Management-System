@@ -130,7 +130,7 @@ function RolesTab() {
             <div key={r.code} className={`role-item ${r.code === role?.code ? 'active' : ''}`} onClick={() => pick(r.code)}>
               <div className="role-item-head">
                 <Space size={6}>{r.is_admin ? <CrownOutlined style={{ color: '#d4a017' }} /> : <SafetyOutlined style={{ color: '#64748b' }} />}<b>{t(r.name)}</b>
-                  <span className="mono" style={{ fontSize: 12, color: '#94a3b8' }}>{r.code}</span></Space>
+                  <span className="mono" style={{ fontSize: 14, color: '#94a3b8' }}>{r.code}</span></Space>
                 <Space size={4}>{r.is_builtin && <Tag bordered={false}>{t('内置')}</Tag>}{r.code === myRole && <Tag bordered={false} color="blue">{t('我的角色')}</Tag>}</Space>
               </div>
               <div className="role-item-desc">{r.description || '—'}</div>
@@ -142,7 +142,7 @@ function RolesTab() {
       <Col xs={24} lg={17}>
         {!role ? <Empty /> : (
           <Card size="small" className="perm-card"
-            title={<Space>{t(role.name)}<span style={{ fontWeight: 400, color: '#94a3b8', fontSize: 13 }}>{role.is_admin ? t('全部权限') : t('已选 {0} 项', [current.length])}</span>
+            title={<Space>{t(role.name)}<span style={{ fontWeight: 400, color: '#94a3b8', fontSize: 14 }}>{role.is_admin ? t('全部权限') : t('已选 {0} 项', [current.length])}</span>
               {dirty && <Tag color="orange">{t('未保存')}</Tag>}</Space>}
             extra={<Space>
               {canEdit && <Tooltip title={t('以此角色的权限为模板新建')}><Button size="small" icon={<CopyOutlined />} onClick={() => { form.resetFields(); form.setFieldsValue({ name: t('{0}（副本）', [role.name]) }); setCreating({ from: role }); }}>{t('复制为新角色')}</Button></Tooltip>}
@@ -180,7 +180,7 @@ function RolesTab() {
                   </div>);
               })}
             </div>
-            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 14 }}>
               {t('权限同时控制菜单、按钮与后端接口；保存后在线用户 1 分钟内自动生效，无需重新登录。基础资料的查看（下拉选项）对所有登录用户开放。')}
             </Typography.Text>
           </Card>)}

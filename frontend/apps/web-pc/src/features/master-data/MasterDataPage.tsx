@@ -47,7 +47,7 @@ function RoomsTab({ canEdit }: { canEdit: boolean }) {
         { title: t('温区'), dataIndex: 'temp_zone', render: zoneTag }, { title: t('设定温度'), render: (_, r) => `${r.min_temp_c} ~ ${r.max_temp_c} ℃` },
         { title: t('容积 m³'), dataIndex: 'volume_m3', align: 'right' }, { title: t('托位上限'), dataIndex: 'max_pallets', align: 'right' },
         { title: <Tooltip title={t('电费一级分摊权重：-25℃≈1.5，-18℃≈1.2，0~4℃≈0.7')}>{t('能耗权重')}</Tooltip>, dataIndex: 'cost_weight_factor', align: 'right' },
-        { title: <Tooltip title={t('超出设定区间 + 容差且持续该时长才告警；门持续打开超时告警')}>{t('温控告警')}</Tooltip>, render: (_, r) => <span style={{ fontSize: 13 }}>±{r.alarm_tolerance_c}℃ · {r.alarm_sustain_min} {t('分 · 门')} {r.door_alarm_min} {t('分')}</span> },
+        { title: <Tooltip title={t('超出设定区间 + 容差且持续该时长才告警；门持续打开超时告警')}>{t('温控告警')}</Tooltip>, render: (_, r) => <span style={{ fontSize: 14 }}>±{r.alarm_tolerance_c}℃ · {r.alarm_sustain_min} {t('分 · 门')} {r.door_alarm_min} {t('分')}</span> },
         { title: t('状态'), dataIndex: 'status', render: statusTag },
         ...(canEdit ? [{ title: '', width: 60, render: (_: unknown, r: Room) => <Button size="small" type="link" icon={<EditOutlined />} onClick={() => { form.setFieldsValue({ ...r, enabled: r.status !== 2 }); ed.open(r); }} /> }] : []),
       ]} />
@@ -107,7 +107,7 @@ function PartnersTab({ canEdit }: { canEdit: boolean }) {
         { title: t('联系人'), render: (_, p) => <span>{p.contact_name ?? '-'}{p.contact_phone && <span style={{ color: '#94a3b8', marginLeft: 6 }}>{p.contact_phone}</span>}</span> },
         { title: t('账期'), dataIndex: 'payment_days', render: (v) => t('{0} 天', [v]) },
         { title: t('信用额度'), dataIndex: 'credit_limit', align: 'right', render: (v, p) => (p.partner_type === 'SUPPLIER' ? '-' : Number(v) > 0 ? <span className="mono">¥{Number(v).toLocaleString(locale)}</span> : <span style={{ color: '#94a3b8' }}>{t('不控制')}</span>) },
-        { title: t('税号'), dataIndex: 'tax_no', render: (v) => <span className="mono" style={{ fontSize: 13 }}>{v ?? '-'}</span> },
+        { title: t('税号'), dataIndex: 'tax_no', render: (v) => <span className="mono" style={{ fontSize: 14 }}>{v ?? '-'}</span> },
         { title: t('采购单'), dataIndex: 'po_count', align: 'right' }, { title: t('状态'), dataIndex: 'status', render: statusTag },
         ...(canEdit ? [{ title: '', width: 60, render: (_: unknown, p: Partner) => <Button size="small" type="link" icon={<EditOutlined />} onClick={() => { form.setFieldsValue({ ...p, enabled: p.status !== 2 }); ed.open(p); }} /> }] : []),
       ]} />
@@ -166,7 +166,7 @@ function DevicesTab() {
     <>
       <Space style={{ marginBottom: 10 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setOpen(true); }}>{t('登记设备')}</Button>
-        <span style={{ color: '#94a3b8', fontSize: 13 }}>{t('采集端（iot-collector）用设备令牌调用 POST /api/v1/iot/ingest 上报；温湿度探头 5 分钟、电表 15 分钟一条为宜')}</span>
+        <span style={{ color: '#94a3b8', fontSize: 14 }}>{t('采集端（iot-collector）用设备令牌调用 POST /api/v1/iot/ingest 上报；温湿度探头 5 分钟、电表 15 分钟一条为宜')}</span>
       </Space>
       <Table<Device> size="small" rowKey="id" loading={isLoading} dataSource={data} pagination={false} columns={[
         { title: t('编码'), dataIndex: 'device_code', render: (v) => <span className="mono">{v}</span> }, { title: t('名称'), dataIndex: 'device_name' },

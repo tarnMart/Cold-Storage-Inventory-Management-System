@@ -89,7 +89,7 @@ function POEditor({ po, onClose }: { po: Partial<PO> & { lines?: POLine[] }; onC
           <Button size="small" icon={<PlusOutlined />} onClick={() => setLines((ls) => [...ls, { key: lineKey++ }])}>{t('添加商品')}</Button>
           <span>{t('预估合计')} <b className="mono" style={{ fontSize: 16 }}>{money(total.toFixed(2))}</b></span>
         </Space>)} />
-      <Typography.Text type="secondary" style={{ fontSize: 13 }}>{t('冷链按件下单、按到货实重结算：到货入库时单价以本单为准，件数不能超过未到数量。保存后为草稿，须由其他有审批权限的人审批后才能收货。')}</Typography.Text>
+      <Typography.Text type="secondary" style={{ fontSize: 14 }}>{t('冷链按件下单、按到货实重结算：到货入库时单价以本单为准，件数不能超过未到数量。保存后为草稿，须由其他有审批权限的人审批后才能收货。')}</Typography.Text>
     </Modal>
   );
 }
@@ -155,7 +155,7 @@ export function PurchasePage() {
             { title: t('采购单号'), dataIndex: 'po_no', render: (v) => <span className="mono">{v}</span> },
             { title: t('供应商'), dataIndex: 'supplier_name' },
             { title: t('状态'), dataIndex: 'status', render: (v, r) => <Space size={4}><Badge status={PO_STATUS[v]?.badge} text={PO_STATUS[v]?.label} />{r.overdue && <Tag color="red" bordered={false}>{t('逾期')}</Tag>}</Space> },
-            { title: t('下单 / 预计到货'), render: (_, r) => <span className="mono" style={{ fontSize: 13 }}>{r.order_date} → {r.expected_date ?? '-'}</span> },
+            { title: t('下单 / 预计到货'), render: (_, r) => <span className="mono" style={{ fontSize: 14 }}>{r.order_date} → {r.expected_date ?? '-'}</span> },
             { title: t('到货进度'), width: 180, render: (_, r) => <Tooltip title={t('{0} / {1} 件', [r.received_qty, r.order_qty])}>
               <Progress size="small" style={{ margin: 0 }} percent={Math.round((r.received_qty / Math.max(1, r.order_qty)) * 100)} status={r.status === 'CLOSED' ? 'exception' : r.status === 'RECEIVED' ? 'success' : 'active'} /></Tooltip> },
             { title: t('预估金额'), dataIndex: 'est_amount', align: 'right', render: (v) => <span className="mono">{money(v)}</span> },
@@ -194,7 +194,7 @@ export function PurchasePage() {
           <Typography.Title level={5} style={{ marginTop: 16 }}>{t('到货记录')}</Typography.Title>
           <Table<Receipt> size="small" rowKey="batch_no" pagination={false} dataSource={receipts} locale={{ emptyText: t('尚未到货') }} columns={[
             { title: t('入库日'), dataIndex: 'inbound_date' }, { title: t('入库单'), dataIndex: 'inbound_order_no', render: (v) => <span className="mono">{v}</span> },
-            { title: t('批次'), dataIndex: 'batch_no', render: (v) => <span className="mono" style={{ fontSize: 12 }}>{v}</span> },
+            { title: t('批次'), dataIndex: 'batch_no', render: (v) => <span className="mono" style={{ fontSize: 14 }}>{v}</span> },
             { title: t('商品'), dataIndex: 'sku_name' }, { title: t('件数'), dataIndex: 'init_qty', align: 'right' },
             { title: t('实重 kg'), dataIndex: 'init_weight_kg', align: 'right', render: (v) => <span className="mono">{Number(v).toFixed(1)}</span> },
             { title: t('中心温度'), dataIndex: 'cargo_center_temp_c', render: (v, r) => <Space size={4}>{Number(v).toFixed(1)}℃{r.temp_override_by && <Tooltip title={t('超温收货，{0} 授权', [r.temp_override_by])}><Tag color="orange" bordered={false}>{t('授权')}</Tag></Tooltip>}</Space> },

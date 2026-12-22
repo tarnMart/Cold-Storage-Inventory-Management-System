@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, Col, Descriptions, Drawer, Empty, Row, Segmented, Skeleton, Space, Tag } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { D, TEMP_ZONES } from '@cold/shared-core';
@@ -46,6 +46,17 @@ export function HeatmapPage() {
   const bayH = maxL * (LH + 2);
   const rowY = (y: number) => TOP + y * (bayH + AISLE_GAP);
   const W = LEFT + (maxX + 1) * (CW + GAP) + 20, H = TOP + (maxY + 1) * (bayH + AISLE_GAP);
+  // SVG 随容器缩放：标注字号按当前缩放比换算，保证屏幕上不小于 14px
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [scale, setScale] = useState(2.2);
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => { const w = el.getBoundingClientRect().width; if (w) setScale(w / W); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [W, data.length]);
+  const fs = (n: number) => Math.max(n, 14 / scale);
 
   const stats = useMemo(() => {
     const occ = data.filter((c) => c.qty), near = occ.filter((c) => (c.days_to_expire ?? 999) <= (c.warn_days_before_exp ?? 30));
@@ -80,30 +91,30 @@ export function HeatmapPage() {
       <Row gutter={12}>
         {[[t('托位总数'), stats.total, ''], [t('已占用'), stats.occ, stats.total ? `${Math.round((stats.occ / stats.total) * 100)}%` : ''], [t('空闲'), stats.total - stats.occ - stats.locked, ''],
           [t('在库吨位'), stats.ton, t('吨')], [t('平均库龄'), stats.avgAge, t('天')], [t('临期托盘'), stats.near, t('托')]].map(([l, v, u]) => (
-          <Col span={4} key={l as string}><Card size="small" className="kpi-card"><div style={{ color: '#64748b', fontSize: 13 }}>{l}</div>
-            <div className="mono" style={{ fontSize: 22, fontWeight: 700, color: l === t('临期托盘') && Number(v) > 0 ? '#dc2626' : '#0f172a' }}>{v}<span style={{ fontSize: 13, color: '#64748b', marginLeft: 4 }}>{u}</span></div></Card></Col>))}
+          <Col span={4} key={l as string}><Card size="small" className="kpi-card"><div style={{ color: '#64748b', fontSize: 14 }}>{l}</div>
+            <div className="mono" style={{ fontSize: 22, fontWeight: 700, color: l === t('临期托盘') && Number(v) > 0 ? '#dc2626' : '#0f172a' }}>{v}<span style={{ fontSize: 14, color: '#64748b', marginLeft: 4 }}>{u}</span></div></Card></Col>))}
       </Row>
       <Card size="small" title={room ? <Space>{room.room_name}<Tag color={ZONE_COLOR[room.temp_zone]}>{t(TEMP_ZONES[room.temp_zone as keyof typeof TEMP_ZONES])}</Tag>
-        <span style={{ color: '#94a3b8', fontSize: 13, fontWeight: 400 }}>{t('设定')} {Number(room.min_temp_c)} ~ {Number(room.max_temp_c)} ℃</span>
+        <span style={{ color: '#94a3b8', fontSize: 14, fontWeight: 400 }}>{t('设定')} {Number(room.min_temp_c)} ~ {Number(room.max_temp_c)} ℃</span>
         {live?.temp_c != null && <span className="mono" style={{ fontWeight: 700, color: LEVEL_COLOR[tempLevel(live)] }}>{t('实时')} {Number(live.temp_c).toFixed(1)}℃{live.humidity_pct ? ` · ${Number(live.humidity_pct).toFixed(0)}%RH` : ''}</span>}
         {live?.door_open && <Tag color="orange">{t('门开')}</Tag>}
         {live?.active_types && [...new Set(live.active_types.split(','))].map((tx) => <Tag key={tx} color={ALARM[tx]?.color}>{ALARM[tx]?.label}</Tag>)}</Space> : t('冷间')}
-        extra={<Space size={14}>{legend.map(([c, tx]) => <Space size={4} key={tx}><span style={{ width: 12, height: 12, borderRadius: 3, background: c, display: 'inline-block' }} /><span style={{ fontSize: 13 }}>{tx}</span></Space>)}
-          <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, background: '#eef2f7', display: 'inline-block', border: '1px solid #dbe2ec' }} /><span style={{ fontSize: 13 }}>{t('空位')}</span></Space>
-          <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, border: '2px solid #f59e0b', display: 'inline-block' }} /><span style={{ fontSize: 13 }}>{t('拆零位')}</span></Space></Space>}>
+        extra={<Space size={14}>{legend.map(([c, tx]) => <Space size={4} key={tx}><span style={{ width: 12, height: 12, borderRadius: 3, background: c, display: 'inline-block' }} /><span style={{ fontSize: 14 }}>{tx}</span></Space>)}
+          <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, background: '#eef2f7', display: 'inline-block', border: '1px solid #dbe2ec' }} /><span style={{ fontSize: 14 }}>{t('空位')}</span></Space>
+          <Space size={4}><span style={{ width: 12, height: 12, borderRadius: 3, border: '2px solid #f59e0b', display: 'inline-block' }} /><span style={{ fontSize: 14 }}>{t('拆零位')}</span></Space></Space>}>
         {cells.isLoading ? <Skeleton active /> : !data.length ? <Empty description={t('该冷间尚未生成库位')} /> : (
           <div style={{ overflowX: 'auto', position: 'relative' }} onMouseLeave={() => setHover(null)}>
-            <svg viewBox={`0 0 ${W} ${H}`} style={{ display: 'block', margin: '0 auto', width: '100%', maxWidth: W * 2.2, maxHeight: 'calc(100vh - 330px)', minHeight: 240 }}>
+            <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} style={{ display: 'block', margin: '0 auto', width: '100%', maxWidth: W * 2.2, maxHeight: 'calc(100vh - 330px)', minHeight: 240 }}>
               <defs>
                 <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#fee2e2" /><line x1="0" y1="0" x2="0" y2="6" stroke="#ef4444" strokeWidth="2" /></pattern>
                 <filter id="glow"><feDropShadow dx="0" dy="0" stdDeviation="2.5" floodColor="#1062d6" floodOpacity=".6" /></filter>
               </defs>
-              {Array.from({ length: maxX + 1 }, (_, x) => <text key={x} x={LEFT + x * (CW + GAP) + CW / 2} y={14} fontSize={10} fill="#94a3b8" textAnchor="middle">R{String(x + 1).padStart(2, '0')}</text>)}
+              {Array.from({ length: maxX + 1 }, (_, x) => <text key={x} x={LEFT + x * (CW + GAP) + CW / 2} y={14} fontSize={fs(10)} fill="#94a3b8" textAnchor="middle">R{String(x + 1).padStart(2, '0')}</text>)}
               {Array.from({ length: maxY + 1 }, (_, y) => (
                 <g key={y}>
-                  <text x={8} y={rowY(y) + bayH / 2 + 4} fontSize={12} fontWeight={600} fill="#475569">A{String(y + 1).padStart(2, '0')}</text>
+                  <text x={8} y={rowY(y) + bayH / 2 + 4} fontSize={fs(12)} fontWeight={600} fill="#475569">A{String(y + 1).padStart(2, '0')}</text>
                   <line x1={LEFT - 6} x2={W - 10} y1={rowY(y) + bayH + AISLE_GAP / 2 - 2} y2={rowY(y) + bayH + AISLE_GAP / 2 - 2} stroke="#cbd5e1" strokeDasharray="4 4" />
-                  <text x={W - 12} y={rowY(y) + bayH + AISLE_GAP / 2 - 6} fontSize={9} fill="#cbd5e1" textAnchor="end">{t('叉车通道 →')}</text>
+                  <text x={W - 12} y={rowY(y) + bayH + AISLE_GAP / 2 - 6} fontSize={fs(9)} fill="#cbd5e1" textAnchor="end">{t('叉车通道 →')}</text>
                 </g>))}
               {data.map((c) => {
                 const x = LEFT + c.x * (CW + GAP), y = rowY(c.y) + (maxL - c.level_no) * (LH + 2);
@@ -117,7 +128,7 @@ export function HeatmapPage() {
               })}
             </svg>
             {hover && (
-              <div style={{ position: 'absolute', left: hover.x + 14, top: hover.y + 10, pointerEvents: 'none', background: 'rgba(15,23,42,.92)', color: '#e2e8f0', padding: '8px 10px', borderRadius: 8, fontSize: 13, boxShadow: '0 8px 24px rgba(0,0,0,.2)', whiteSpace: 'nowrap', zIndex: 5 }}>
+              <div style={{ position: 'absolute', left: hover.x + 14, top: hover.y + 10, pointerEvents: 'none', background: 'rgba(15,23,42,.92)', color: '#e2e8f0', padding: '8px 10px', borderRadius: 8, fontSize: 14, boxShadow: '0 8px 24px rgba(0,0,0,.2)', whiteSpace: 'nowrap', zIndex: 5 }}>
                 <div className="mono" style={{ fontWeight: 600 }}>{hover.c.loc_code}{hover.c.loc_type === 'PICK_FACE' && t(' · 拆零位')}{hover.c.is_locked && t(' · 锁定')}</div>
                 {hover.c.qty ? <>
                   <div>{hover.c.sku_name}</div>

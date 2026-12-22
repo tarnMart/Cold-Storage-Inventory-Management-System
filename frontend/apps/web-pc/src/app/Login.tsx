@@ -33,7 +33,7 @@ export function Login() {
           <div className="login-feature"><SafetyCertificateOutlined /><div><b>{t('件重双控 · 账实相符')}</b><div style={{ opacity: 0.75 }}>{t('FEFO 锁库、尾箱干耗自动平账、人工改磅全程留痕')}</div></div></div>
           <div className="login-feature"><DashboardOutlined /><div><b>{t('成本穿透 · 算清净利')}</b><div style={{ opacity: 0.75 }}>{t('库租、电费、装卸费穿透到每一个批次')}</div></div></div>
         </div>
-        <div style={{ opacity: 0.5, fontSize: 13 }}>{t('© 冷链智控')}</div>
+        <div style={{ opacity: 0.5, fontSize: 14 }}>{t('© 冷链智控')}</div>
       </div>
       <div style={{ display: 'grid', placeItems: 'center', background: '#fff', position: 'relative' }}>
         <div style={{ position: 'absolute', top: 20, right: 24 }}><LangSwitch color="#475569" /></div>
@@ -46,7 +46,7 @@ export function Login() {
             <Form.Item name="password" rules={[{ required: true, message: t('请输入密码') }]}><Input.Password prefix={<LockOutlined />} placeholder={t('密码')} /></Form.Item>
             <Button type="primary" htmlType="submit" block loading={loading}>{t('登 录')}</Button>
           </Form>
-          <Typography.Paragraph type="secondary" style={{ fontSize: 13, marginTop: 16 }}>{t('演示账号：boss / dock1，密码 admin123')}</Typography.Paragraph>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 14, marginTop: 16 }}>{t('演示账号：boss / dock1，密码 admin123')}</Typography.Paragraph>
         </div>
       </div>
     </div>

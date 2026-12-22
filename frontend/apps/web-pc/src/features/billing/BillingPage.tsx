@@ -153,14 +153,14 @@ export function BillingPage() {
         <Table<Hist> size="small" rowKey="id" loading={hist.isLoading} dataSource={hist.data} pagination={{ pageSize: 10 }} locale={{ emptyText: t('暂无') }}
           onRow={(h) => ({ style: { cursor: 'pointer' }, onClick: () => { setOwnerId(h.owner_id); setPeriod(dayjs(h.period + '-01')); api.post<Statement>('/api/v1/billing/statement/preview', { owner_id: h.owner_id, period: h.period }).then(setSt); } })}
           columns={[
-            { title: t('单号'), dataIndex: 'statement_no', render: (v) => <span className="mono">{v}</span> }, { title: t('货主'), dataIndex: 'owner_name' }, { title: t('账期'), dataIndex: 'period' },
+            { title: t('单号'), dataIndex: 'statement_no', render: (v) => <span className="mono">{v}</span> }, { title: t('货主'), dataIndex: 'owner_name' }, { title: t('账期'), dataIndex: 'period', render: (v) => <span className="mono">{v}</span> },
             { title: t('合计'), dataIndex: 'total_amount', align: 'right', render: (v) => <b className="mono">{money(v)}</b> },
             { title: t('回款'), width: 170, render: (_, h) => h.status === 'VOID' ? '-' : <Progress size="small" style={{ margin: 0 }} percent={D(h.total_amount).greaterThan(0) ? Number(D(h.paid_amount).div(h.total_amount).times(100).toFixed(0)) : 100}
                 status={h.status === 'PAID' ? 'success' : h.overdue_days > 0 ? 'exception' : 'normal'} /> },
             { title: t('未收'), dataIndex: 'outstanding', align: 'right', render: (v, h) => h.status === 'VOID' ? '-' : <span className="mono" style={{ color: D(v).greaterThan(0) ? '#d97706' : '#94a3b8' }}>{money(v)}</span> },
             { title: t('状态'), dataIndex: 'status', render: (v, h) => <Space size={4}><Tag color={STATUS[v]?.color}>{STATUS[v]?.label ?? v}</Tag>
                 {h.overdue_days > 0 && D(h.outstanding).greaterThan(0) && v !== 'VOID' && <Tag color="red" bordered={false}>{t('逾期')} {h.overdue_days} {t('天')}</Tag>}</Space> },
-            { title: t('到期日'), dataIndex: 'due_date' }, { title: t('出账时间'), dataIndex: 'issued_at', render: (v) => dayjs(v).format('YYYY-MM-DD') },
+            { title: t('到期日'), dataIndex: 'due_date', render: (v) => <span className="mono">{v}</span> }, { title: t('出账时间'), dataIndex: 'issued_at', render: (v) => <span className="mono">{dayjs(v).format('YYYY-MM-DD')}</span> },
             { title: '', width: 90, render: (_, h) => canRecv && h.status !== 'VOID' && D(h.outstanding).greaterThan(0)
                 ? <Button size="small" type="link" icon={<MoneyCollectOutlined />} onClick={(e) => { e.stopPropagation(); openRecv(h); }}>{t('收款')}</Button> : null },
           ]} />
@@ -185,7 +185,7 @@ export function BillingPage() {
         <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={t('作废后该账期装卸费将解绑，可按当前合同重新出账；已收款账单不可作废。')} />
         <Form form={vform} layout="vertical"><Form.Item name="reason" label={t('作废原因')} rules={[{ required: true, message: t('请填写原因') }]}><Input.TextArea rows={2} /></Form.Item></Form>
       </Modal>
-      <Row><Col span={24}><Typography.Text type="secondary" style={{ fontSize: 13 }}>{t('口径：最低起租天数在批次出清当月一次性补差，补差基数为该批次历史日均已计提冷藏费（当天进出按初始吨位 × 单价）。')}</Typography.Text></Col></Row>
+      <Row><Col span={24}><Typography.Text type="secondary" style={{ fontSize: 14 }}>{t('口径：最低起租天数在批次出清当月一次性补差，补差基数为该批次历史日均已计提冷藏费（当天进出按初始吨位 × 单价）。')}</Typography.Text></Col></Row>
     </div>
   );
 }

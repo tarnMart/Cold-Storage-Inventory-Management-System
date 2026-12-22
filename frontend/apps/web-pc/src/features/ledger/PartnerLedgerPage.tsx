@@ -85,13 +85,13 @@ function PayModal({ dir, partner, bills, onClose }: { dir: Dir; partner: LedgerR
       </Form>
       <Space style={{ marginBottom: 6 }}>
         <Typography.Text strong>{t('核销单据')}</Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: 13 }}>{t('不勾选则按到期日先后自动核销；勾选后先冲勾选的单据')}</Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 14 }}>{t('不勾选则按到期日先后自动核销；勾选后先冲勾选的单据')}</Typography.Text>
         {pick.length > 0 && <Button size="small" type="link" onClick={() => form.setFieldValue('amount', pickedSum.toFixed(2))}>{t('金额 = 勾选合计')} {money(pickedSum.toFixed(2))}</Button>}
       </Space>
       <Table<Bill> size="small" rowKey="bill_no" pagination={false} scroll={{ y: 260 }} dataSource={open}
         rowSelection={{ selectedRowKeys: pick, onChange: (k) => setPick(k as string[]) }} locale={{ emptyText: t('没有未结{0}单据', [tx.bill]) }} columns={[
-          { title: t('单据'), dataIndex: 'bill_no', render: (v, b) => <span className="mono" style={{ fontSize: 13 }}>{v}<br /><span style={{ color: '#94a3b8' }}>{b.order_no}</span></span> },
-          { title: t('日期 / 到期'), render: (_, b) => <span className="mono" style={{ fontSize: 13 }}>{b.bill_date} → {b.due_date}</span> },
+          { title: t('单据'), dataIndex: 'bill_no', render: (v, b) => <span className="mono" style={{ fontSize: 14 }}>{v}<br /><span style={{ color: '#94a3b8' }}>{b.order_no}</span></span> },
+          { title: t('日期 / 到期'), render: (_, b) => <span className="mono" style={{ fontSize: 14 }}>{b.bill_date} → {b.due_date}</span> },
           { title: t('逾期'), dataIndex: 'overdue_days', render: (v) => (v > 0 ? <Tag color={v > 30 ? 'red' : 'orange'} bordered={false}>{v} {t('天')}</Tag> : '—') },
           { title: t('金额'), dataIndex: 'amount', align: 'right', render: (v) => money(v) },
           { title: t('未结'), dataIndex: 'open_amount', align: 'right', render: (v) => <b>{money(v)}</b> },
@@ -143,9 +143,9 @@ function PartnerDrawer({ dir, row, onClose, onPay }: { dir: Dir; row: LedgerRow;
     <Drawer width={900} open onClose={onClose} mask={false} rootClassName="ledger-drawer" title={<Space>{row.partner_name}<Tag>{row.partner_code}</Tag><span style={{ fontWeight: 400, color: '#64748b', fontSize: 14 }}>{t('账期')} {row.payment_days} {t('天')}</span></Space>}
       extra={canPay && <Button type="primary" icon={<WalletOutlined />} onClick={() => onPay(bills.data ?? [])}>{t('登记')}{tx.pay}</Button>}>
       <Row gutter={12} style={{ marginBottom: 12 }}>
-        <Col span={6}><Card size="small"><div className="muted">{t('未结')}{tx.bill}</div><div style={{ fontSize: 20, fontWeight: 600 }}>{money(row.open_amount, 0)}</div><div className="muted" style={{ fontSize: 13 }}>{row.open_bills} {t('张单据')}</div></Card></Col>
-        <Col span={6}><Card size="small"><div className="muted">{t('其中逾期')}</div><div style={{ fontSize: 20, fontWeight: 600, color: Number(row.overdue) > 0 ? '#dc2626' : undefined }}>{money(row.overdue, 0)}</div><div className="muted" style={{ fontSize: 13 }}>{t('最长')} {row.max_overdue_days > 0 ? row.max_overdue_days : 0} {t('天')}</div></Card></Col>
-        <Col span={6}><Card size="small"><div className="muted">{tx.prepaid}{t('余额')}</div><div style={{ fontSize: 20, fontWeight: 600 }}>{money(row.unapplied, 0)}</div><div className="muted" style={{ fontSize: 13 }}>{t('最近')}{tx.pay} {row.last_paid ?? '—'}</div></Card></Col>
+        <Col span={6}><Card size="small"><div className="muted">{t('未结')}{tx.bill}</div><div style={{ fontSize: 20, fontWeight: 600 }}>{money(row.open_amount, 0)}</div><div className="muted" style={{ fontSize: 14 }}>{row.open_bills} {t('张单据')}</div></Card></Col>
+        <Col span={6}><Card size="small"><div className="muted">{t('其中逾期')}</div><div style={{ fontSize: 20, fontWeight: 600, color: Number(row.overdue) > 0 ? '#dc2626' : undefined }}>{money(row.overdue, 0)}</div><div className="muted" style={{ fontSize: 14 }}>{t('最长')} {row.max_overdue_days > 0 ? row.max_overdue_days : 0} {t('天')}</div></Card></Col>
+        <Col span={6}><Card size="small"><div className="muted">{tx.prepaid}{t('余额')}</div><div style={{ fontSize: 20, fontWeight: 600 }}>{money(row.unapplied, 0)}</div><div className="muted" style={{ fontSize: 14 }}>{t('最近')}{tx.pay} {row.last_paid ?? '—'}</div></Card></Col>
         <Col span={6}><Card size="small"><div className="muted">{t('信用额度')}</div>{credit.data ? <>
           <div style={{ fontSize: 20, fontWeight: 600 }}>{money(credit.data.credit_limit, 0)}</div>
           <Tooltip title={t('占用 = 未收 {0} − {1} {2} + 在途订单 {3}', [money(credit.data.ar_open, 0), tx.prepaid, money(credit.data.prepaid, 0), money(credit.data.open_orders, 0)])}>
@@ -157,8 +157,8 @@ function PartnerDrawer({ dir, row, onClose, onPay }: { dir: Dir; row: LedgerRow;
         { key: 'bills', label: t('{0}单据', [tx.bill]), children: <>
           <Checkbox checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} style={{ marginBottom: 8 }}>{t('只看未结')}</Checkbox>
           <Table<Bill> size="small" rowKey="bill_no" loading={bills.isLoading} dataSource={billRows} pagination={{ pageSize: 12, showSizeChanger: false }} columns={[
-            { title: t('单据'), dataIndex: 'bill_no', render: (v) => <span className="mono" style={{ fontSize: 13 }}>{v}</span> },
-            { title: dir === 'AR' ? t('销售单 / 出库单') : t('采购单 / 批次'), render: (_, b) => <span className="mono" style={{ fontSize: 13 }}>{b.order_no ?? '-'}<br /><span style={{ color: '#94a3b8' }}>{b.source_no}</span></span> },
+            { title: t('单据'), dataIndex: 'bill_no', render: (v) => <span className="mono" style={{ fontSize: 14 }}>{v}</span> },
+            { title: dir === 'AR' ? t('销售单 / 出库单') : t('采购单 / 批次'), render: (_, b) => <span className="mono" style={{ fontSize: 14 }}>{b.order_no ?? '-'}<br /><span style={{ color: '#94a3b8' }}>{b.source_no}</span></span> },
             { title: t('日期'), dataIndex: 'bill_date' }, { title: t('到期'), dataIndex: 'due_date', render: (v, b) => <Space size={4}>{v}{b.status !== 'PAID' && b.overdue_days > 0 && <Tag color={b.overdue_days > 30 ? 'red' : 'orange'} bordered={false}>{t('逾期')} {b.overdue_days} {t('天')}</Tag>}</Space> },
             { title: t('金额'), dataIndex: 'amount', align: 'right', render: (v) => <span className="mono">{money(v)}</span> },
             { title: t('已核销'), dataIndex: 'paid_amount', align: 'right', render: (v) => <span className="mono">{money(v)}</span> },
@@ -168,11 +168,11 @@ function PartnerDrawer({ dir, row, onClose, onPay }: { dir: Dir; row: LedgerRow;
         { key: 'pays', label: t('{0}记录', [tx.pay]), children:
           <Table<Payment> size="small" rowKey="payment_no" loading={pays.isLoading} dataSource={pays.data} pagination={{ pageSize: 12, showSizeChanger: false }} locale={{ emptyText: t('暂无{0}', [tx.pay]) }}
             rowClassName={(p) => (p.status === 'VOID' ? 'row-void' : '')} columns={[
-            { title: t('单号'), dataIndex: 'payment_no', render: (v) => <span className="mono" style={{ fontSize: 13 }}>{v}</span> },
+            { title: t('单号'), dataIndex: 'payment_no', render: (v) => <span className="mono" style={{ fontSize: 14 }}>{v}</span> },
             { title: t('日期'), dataIndex: 'paid_on' }, { title: t('方式'), dataIndex: 'method', render: (v) => (v === 'RETURN' ? <Tag color="geekblue" bordered={false}>{t('退货冲抵')}</Tag> : METHOD_LABEL[v] ?? v) },
             { title: t('金额'), dataIndex: 'amount', align: 'right', render: (v, p) => <span className="mono" style={{ textDecoration: p.status === 'VOID' ? 'line-through' : undefined }}>{money(v)}</span> },
             { title: t('核销'), dataIndex: 'allocations', render: (v: string | null, p) => (p.status === 'VOID' ? <Tag>{t('已作废：')}{p.void_reason}</Tag> : v
-              ? <Tooltip title={<div className="mono" style={{ fontSize: 13 }}>{v.split(',').map((x) => <div key={x}>{x.replace(':', '  ¥')}</div>)}</div>}><span>{v.split(',').length} {t('张单据')}</span></Tooltip> : '—') },
+              ? <Tooltip title={<div className="mono" style={{ fontSize: 14 }}>{v.split(',').map((x) => <div key={x}>{x.replace(':', '  ¥')}</div>)}</div>}><span>{v.split(',').length} {t('张单据')}</span></Tooltip> : '—') },
             { title: t('{0}余额', [tx.prepaid]), dataIndex: 'unapplied', align: 'right', render: (v) => (Number(v) > 0 ? <Tag color="purple" bordered={false}>{money(v)}</Tag> : '—') },
             { title: t('备注'), dataIndex: 'remark' }, { title: t('经办'), dataIndex: 'operator' },
             ...(canVoid ? [{ title: '', width: 50, render: (_: unknown, p: Payment) => p.status === 'NORMAL' && p.method !== 'RETURN' && <Button size="small" type="text" danger icon={<StopOutlined />} onClick={() => askVoid(p)} /> }] : []),
@@ -185,7 +185,7 @@ function PartnerDrawer({ dir, row, onClose, onPay }: { dir: Dir; row: LedgerRow;
             title={() => <span>{t('期初余额')} <b className="mono">{money(stmt.data!.opening)}</b></span>}
             footer={() => <Space size={24}><span>{t('本期')}{tx.bill} <b className="mono">{money(stmt.data!.debit)}</b></span><span>{t('本期')}{tx.pay} <b className="mono">{money(stmt.data!.credit)}</b></span><span>{t('期末余额')} <b className="mono" style={{ fontSize: 15 }}>{money(stmt.data!.closing)}</b></span></Space>}
             columns={[{ title: t('日期'), dataIndex: 'date', width: 100 }, { title: t('摘要'), dataIndex: 'kind', width: 90, render: (v, r) => (v === 'BILL' ? <Tag color="orange" bordered={false}>{dir === 'AR' ? t('销售出库') : t('采购收货')}</Tag> : r.ref.startsWith('RETURN') ? <Tag color="geekblue" bordered={false}>{t('退货冲减')}</Tag> : <Tag color="green" bordered={false}>{tx.pay}</Tag>) },
-              { title: t('单号'), dataIndex: 'no', render: (v) => <span className="mono" style={{ fontSize: 13 }}>{v}</span> }, { title: t('关联'), dataIndex: 'ref', render: (v) => <span className="mono" style={{ fontSize: 13, color: '#64748b' }}>{v}</span> },
+              { title: t('单号'), dataIndex: 'no', render: (v) => <span className="mono" style={{ fontSize: 14 }}>{v}</span> }, { title: t('关联'), dataIndex: 'ref', render: (v) => <span className="mono" style={{ fontSize: 14, color: '#64748b' }}>{v}</span> },
               { title: t('{0}增加', [tx.bill]), dataIndex: 'debit', align: 'right', render: (v) => (Number(v) ? money(v) : '') }, { title: tx.pay, dataIndex: 'credit', align: 'right', render: (v) => (Number(v) ? money(v) : '') },
               { title: t('余额'), dataIndex: 'balance', align: 'right', render: (v) => <b className="mono">{money(v)}</b> }]} />}
         </> },
@@ -236,7 +236,7 @@ export function PartnerLedgerPage() {
             {AGING.map((a, i) => <Table.Summary.Cell key={a.key} index={3 + i} align="right"><span className="mono">{money(sum(a.key).toFixed(0), 0)}</span></Table.Summary.Cell>)}
             <Table.Summary.Cell index={8} align="right"><span className="mono">{money(sum('unapplied').toFixed(0), 0)}</span></Table.Summary.Cell><Table.Summary.Cell index={9} colSpan={2} /></Table.Summary.Row> : null}
           columns={[
-            { title: tx.who, render: (_, r) => <span>{r.partner_name}<span className="mono" style={{ color: '#94a3b8', marginLeft: 6, fontSize: 13 }}>{r.partner_code}</span></span> },
+            { title: tx.who, render: (_, r) => <span>{r.partner_name}<span className="mono" style={{ color: '#94a3b8', marginLeft: 6, fontSize: 14 }}>{r.partner_code}</span></span> },
             { title: t('账期'), dataIndex: 'payment_days', width: 70, render: (v) => t('{0} 天', [v]) },
             { title: t('未结{0}', [tx.bill]), dataIndex: 'open_amount', align: 'right', sorter: (a, b) => Number(a.open_amount) - Number(b.open_amount), render: (v) => <b className="mono">{money(v)}</b> },
             ...AGING.map((a) => ({ title: <span style={{ color: a.color }}>{a.label}</span>, dataIndex: a.key, align: 'right' as const,

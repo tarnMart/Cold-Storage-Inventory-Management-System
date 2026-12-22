@@ -18,9 +18,9 @@ export function ScalePanel({ hint }: { hint?: React.ReactNode }) {
   };
   return (
     <Card size="small" title={<Space><ApiOutlined />{t('电子地磅')}</Space>}
-      extra={<Tooltip title={t('无硬件时用于演示/培训')}><Space size={4}><ExperimentOutlined /><span style={{ fontSize: 13 }}>{t('模拟')}</span><Switch size="small" checked={simulated} onChange={toggleSim} /></Space></Tooltip>}>
+      extra={<Tooltip title={t('无硬件时用于演示/培训')}><Space size={4}><ExperimentOutlined /><span style={{ fontSize: 14 }}>{t('模拟')}</span><Switch size="small" checked={simulated} onChange={toggleSim} /></Space></Tooltip>}>
       <div className={`scale-led ${cls}`}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#94a3b8' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#94a3b8' }}>
           <span>{scaleConnected ? (simulated ? 'SIMULATOR' : 'RS232 · 9600') : 'OFFLINE'}</span>
           <span>{scaleConnected ? (stable ? '● STABLE' : '◐ MOTION') : '○'}</span>
         </div>
@@ -35,7 +35,7 @@ export function ScalePanel({ hint }: { hint?: React.ReactNode }) {
           <Button size="small" type="primary" ghost icon={<ApiOutlined />} disabled={!WebSerialScaleAdapter.supported()}
             onClick={() => scale.connect().catch((e) => message.error(String(e.message ?? e)))}>{t('连接串口地磅')}</Button>
         )}
-        <span style={{ fontSize: 13, color: '#64748b' }}>{hint}</span>
+        <span style={{ fontSize: 14, color: '#64748b' }}>{hint}</span>
       </Space>
     </Card>
   );
